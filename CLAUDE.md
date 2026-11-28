@@ -6,7 +6,8 @@ CrealityPrint GUI on mandalore (Windows) through C++ changes in the fork. Stack,
 deploy rules specific to this repo. The box-wide baseline (WORKING_STYLE, skills, shared
 memories) loads via `~/.claude/CLAUDE.md`.
 
-Current spec: `docs/plans/2026-10-09-creality-mcp-v1-spec.md`.
+Current spec: `docs/plans/2026-10-09-creality-mcp-v1-spec.md`. V1.5 draft:
+`docs/plans/2026-11-28-creality-mcp-v1.5-gui-spec.md`.
 
 ## Stack
 
@@ -21,7 +22,7 @@ Current spec: `docs/plans/2026-10-09-creality-mcp-v1-spec.md`.
 - mandalore: Windows build host for V1.5 (Ryzen 9 7900X, 31 GB). Its shell is `cmd.exe`:
   send PowerShell as a script file (`scp` + `powershell -File`), never inline. Use
   `ssh -o ConnectTimeout=5`.
-- Fork build on mandalore (proven 2026-10-13): clone `C:\Users\tschd\Desktop\repos\CrealityPrint`;
+- Fork build on mandalore (proven 2026-10-13): clone `C:\Users\tschd\repos\CrealityPrint` (new clone 2026-11-28);
   VS 2022 Build Tools (MSVC 14.44 + `VC.ATL`), SDK 10.0.22000, CMake 4.4.4, Strawberry Perl.
   From an x64 `vcvars64` shell, set `CMAKE_POLICY_VERSION_MINIMUM=3.5` (CMake 4 refuses
   `deps/CMakeLists.txt:23`), then run `.\build_release_vs2022.bat deps`, then `... slicer`
