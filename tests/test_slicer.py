@@ -21,7 +21,7 @@ from creality_mcp.slicer import (
     new_job_dir,
     run_slice,
 )
-from tests.helpers import running, wait_for_job, wait_gone
+from tests.helpers import wait_for_job, wait_gone
 
 FIXTURES = Path(__file__).parent / "fixtures"
 PROFILES = FIXTURES / "profiles"
@@ -132,8 +132,9 @@ def test_timeout_kills_slicer(settings, catalog, cube, monkeypatch):
         run_slice(req(cube), settings, catalog)
     assert time.monotonic() - start < 4
     [job] = settings.output.iterdir()
-    for name in ("pid", "child_pid"):
-        assert not running(int((job / name).read_text()))
+    # The slicer and its helper are children of the supervisor: proc.wait() reaps only the
+    # supervisor, and the group SIGKILL reaches them a moment later. Poll, as the spec says.
+    assert wait_gone([int((job / name).read_text()) for name in ("pid", "child_pid")])
 
 
 def test_3mf_refuses_presets(settings, catalog, tmp_path):
