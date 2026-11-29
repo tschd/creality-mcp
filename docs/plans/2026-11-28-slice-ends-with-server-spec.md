@@ -1,6 +1,6 @@
 ---
 date: 2026-11-28
-status: draft
+status: building
 ---
 
 # A slice ends with its server
@@ -327,6 +327,8 @@ the item text ("the risk is low").
   `CREALITYPRINT_TIMEOUT_S`. Test 14 case 2 and tests 12 and 13 then do not exist.
 - **C. EOF only.** Not practical: the SDK cancels the handler the same way in both cases,
   and the server cannot tell them apart without more code.
+
+Ruling: TS answered "Should a cancelled slice request, and a closed connection to the server, also stop the slicer?" with "yes" (A: build Part B) — TS «yes to all three, build 5», 2026-11-29, Open Items #5 Answer line.
 
 Evidence: facts 2, 3 and 6. The prototype rows `stdin EOF`, `SIGINT` and
 `notifications/cancelled` show the slicer gone, and after the cancel the server still
