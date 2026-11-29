@@ -300,11 +300,13 @@ and the V1 tools still work.
   as it is (facts 10, 11) — cost if wrong: the fork build does not see TS's user presets
   until open question 2 is answered.
 
+- Ruling: Claude gets five actions in the window: read the status, load models, select
+  presets, change settings, slice; not send to a printer, save a project, close the app or
+  take screenshots — TS «yes to all three», 2026-11-29, Open Items #3 Answer line.
+- Ruling: the fork build runs next to the installed Creality Print 7.2, with its own
+  `--datadir`, until V1.5 works — TS «yes to all three», 2026-11-29, Open Items #3 Answer
+  line. The first start on 2026-11-29 left `%APPDATA%\Creality` as it was (fact 11).
+
 ## Open questions
 
-1. **Scope of the actions.** Recommended: the five tools above (status, load models,
-   select presets, set overrides, slice). Out: send to a printer, save a project, close the
-   app, screenshots.
-2. **Fork build next to the installed 7.2, or in its place?** Recommended: next to it,
-   with its own data folder, until V1.5 works. Then decide if it becomes the daily app.
-   With its own data folder the fork build does not show your user presets.
+None. TS answered both on 2026-11-29 (see §Decisions).
