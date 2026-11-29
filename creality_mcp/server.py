@@ -20,7 +20,7 @@ from mcp.types import ToolAnnotations
 from creality_mcp.catalog import Catalog, CatalogError, Preset
 from creality_mcp.gcode import parse_gcode
 from creality_mcp.settings import Settings, check_install
-from creality_mcp.slicer import SliceError, SliceRequest, run_slice
+from creality_mcp.slicer import SliceError, SliceHandle, SliceRequest, run_slice
 
 log = logging.getLogger(__name__)
 
@@ -136,8 +136,15 @@ def build_server(settings: Settings) -> MCPServer:
             filament_ids=filament_ids,
             overrides=overrides,
         )
+        handle = SliceHandle()
         with _tool_errors():
-            result = await anyio.to_thread.run_sync(run_slice, req, settings, cat)
+            try:
+                result = await anyio.to_thread.run_sync(
+                    run_slice, req, settings, cat, handle, abandon_on_cancel=True
+                )
+            except anyio.get_cancelled_exc_class():
+                handle.cancel()
+                raise
         return asdict(result)
 
     @server.tool(

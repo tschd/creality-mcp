@@ -1,20 +1,27 @@
 import json
+import os
+import subprocess
+import threading
 import time
 from pathlib import Path
 
 import pytest
 
+from creality_mcp import slicer
 from creality_mcp.catalog import Catalog
 from creality_mcp.gcode import parse_gcode
 from creality_mcp.settings import Settings
 from creality_mcp.slicer import (
     SliceError,
+    SliceHandle,
     SliceRequest,
+    _execute,
     _used_from_gcode,
     log_tail,
     new_job_dir,
     run_slice,
 )
+from tests.helpers import running, wait_for_job, wait_gone
 
 FIXTURES = Path(__file__).parent / "fixtures"
 PROFILES = FIXTURES / "profiles"
@@ -34,6 +41,11 @@ def settings(tmp_path):
         timeout_s=2,
         default_printer="A1 0.4 nozzle",
     )
+
+
+@pytest.fixture
+def settings_30(settings):
+    return settings.model_copy(update={"timeout_s": 30})
 
 
 @pytest.fixture
@@ -121,16 +133,7 @@ def test_timeout_kills_slicer(settings, catalog, cube, monkeypatch):
     assert time.monotonic() - start < 4
     [job] = settings.output.iterdir()
     for name in ("pid", "child_pid"):
-        assert not _running(int((job / name).read_text()))
-
-
-def _running(pid: int) -> bool:
-    """False once the process is gone or a zombie (killed; its new parent reaps it later)."""
-    try:
-        state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
-    except FileNotFoundError:
-        return False
-    return state != "Z"
+        assert not running(int((job / name).read_text()))
 
 
 def test_3mf_refuses_presets(settings, catalog, tmp_path):
@@ -248,3 +251,85 @@ def test_used_from_gcode_without_ids():
         "process": "unknown",
         "filaments": ["unknown"],
     }
+
+
+def test_missing_slicer_reports_cannot_start(tmp_path):
+    with pytest.raises(SliceError) as err:
+        _execute(["/nonexistent/AppRun"], tmp_path, 30)
+    assert str(err.value).startswith("cannot start the slicer: ")
+    assert "No such file or directory" in str(err.value)
+
+
+def _fd_count() -> int:
+    return len(os.listdir("/proc/self/fd"))
+
+
+def test_no_fd_leak(settings, catalog, cube, monkeypatch, tmp_path, reaper):
+    reaper.jobs(settings.output)
+    monkeypatch.setenv("FAKE_MODE", "ok")
+    run_slice(req(cube), settings, catalog)  # warm-up: imports, caches
+    before = _fd_count()
+    run_slice(req(cube), settings, catalog)
+    monkeypatch.setenv("FAKE_MODE", "sleep")
+    with pytest.raises(SliceError, match="timed out"):
+        run_slice(req(cube), settings, catalog)  # the 2 s fixture timeout
+    with pytest.raises(SliceError, match="cannot start"):
+        _execute(["/nonexistent/AppRun"], tmp_path, 30)
+
+    def boom(*a, **k):
+        raise OSError("no fork")
+
+    monkeypatch.setattr(subprocess, "Popen", boom)
+    with pytest.raises(SliceError, match="cannot start the slicer: no fork"):
+        _execute(["/nonexistent/AppRun"], tmp_path, 30)
+    assert _fd_count() == before
+
+
+def test_real_exit_127_is_not_a_start_failure(tmp_path):
+    assert _execute(["/bin/sh", "-c", "echo plain line; exit 127"], tmp_path, 30) == 127
+
+
+def test_cancel_kills_slicer(settings_30, catalog, cube, monkeypatch, reaper):
+    monkeypatch.setenv("FAKE_MODE", "sleep")
+    reaper.jobs(settings_30.output)
+    handle = SliceHandle()
+    errors: list[BaseException] = []
+
+    def work():
+        try:
+            run_slice(req(cube), settings_30, catalog, handle)
+        except BaseException as exc:
+            errors.append(exc)
+
+    thread = threading.Thread(target=work)
+    thread.start()
+    _, pid, child = wait_for_job(settings_30.output)
+    handle.cancel()
+    thread.join(timeout=2)
+    assert not thread.is_alive()
+    assert len(errors) == 1 and isinstance(errors[0], SliceError)
+    assert "timed out" not in str(errors[0])
+    assert wait_gone([pid, child])
+
+
+def test_cancel_before_start(settings_30, catalog, cube, monkeypatch, reaper):
+    monkeypatch.setenv("FAKE_MODE", "sleep")
+    reaper.jobs(settings_30.output)
+    handle = SliceHandle()
+    handle.cancel()
+    start = time.monotonic()
+    with pytest.raises(SliceError) as err:
+        run_slice(req(cube), settings_30, catalog, handle)
+    assert time.monotonic() - start < 2
+    assert "timed out" not in str(err.value)
+
+
+def test_cancel_after_completion_is_harmless(settings, catalog, cube, monkeypatch):
+    monkeypatch.setenv("FAKE_MODE", "ok")
+    handle = SliceHandle()
+    result = run_slice(req(cube), settings, catalog, handle)
+    kills: list[int] = []
+    monkeypatch.setattr(slicer, "_kill_group", kills.append)
+    handle.cancel()  # no group attached: no kill, no error
+    assert kills == []
+    assert result.plates[0].print_time_s == 750

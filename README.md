@@ -55,6 +55,8 @@ Environment variables (set them with `claude mcp add -e KEY=value ...`):
 | `CREALITYPRINT_TIMEOUT_S` | `600` | Kill the slicer after this time |
 | `CREALITYPRINT_MAX_JOBS` | `50` | Keep this many job folders; delete the oldest |
 
+A slice ends when the server ends or the client cancels the request.
+
 ## Example prompts
 
 - "List the K2 printers."

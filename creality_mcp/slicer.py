@@ -12,22 +12,53 @@ import secrets
 import shutil
 import signal
 import subprocess
+import sys
+import threading
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import BinaryIO
 
 from creality_mcp.catalog import Catalog, CatalogError, Preset
 from creality_mcp.gcode import PlateStats, parse_gcode
 from creality_mcp.overrides import OverrideError, build_override_flags
 from creality_mcp.settings import Settings
+from creality_mcp.supervise import START_FAILED
 
 MODEL_SUFFIXES = {".stl", ".obj", ".3mf"}
 JOB_NAME = re.compile(r"^\d{8}T\d{6}Z-[0-9a-f]{6}$")
 PLATE_NAME = re.compile(r"^plate_(\d+)\.gcode$")
+SUPERVISOR = Path(__file__).with_name("supervise.py")
 
 
 class SliceError(Exception):
     """A failure whose message is safe to show Claude."""
+
+
+class SliceHandle:
+    """Lets another thread kill the slice that `run_slice` runs. Cancel before the slicer
+    starts kills it at once on attach; cancel after the run ends does nothing."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._pgid: int | None = None
+        self._cancelled = False
+
+    def attach(self, pgid: int) -> None:
+        with self._lock:
+            self._pgid = pgid
+            if self._cancelled:
+                _kill_group(pgid)
+
+    def detach(self) -> None:
+        with self._lock:
+            self._pgid = None
+
+    def cancel(self) -> None:
+        with self._lock:
+            self._cancelled = True
+            if self._pgid is not None:
+                _kill_group(self._pgid)
 
 
 @dataclass
@@ -56,7 +87,9 @@ class _Presets:
     filaments: list[Preset]
 
 
-def run_slice(req: SliceRequest, settings: Settings, catalog: Catalog) -> SliceResult:
+def run_slice(
+    req: SliceRequest, settings: Settings, catalog: Catalog, handle: SliceHandle | None = None
+) -> SliceResult:
     models = _check_models(req)
     is_3mf = models[0].suffix.lower() == ".3mf"
     overrides = req.overrides or {}
@@ -73,7 +106,7 @@ def run_slice(req: SliceRequest, settings: Settings, catalog: Catalog) -> SliceR
 
     job = new_job_dir(settings.output, settings.max_jobs)
     argv = build_argv(settings.app, job, presets, req.filament_ids, flags, models)
-    exit_code = _execute(argv, job, settings.timeout_s)
+    exit_code = _execute(argv, job, settings.timeout_s, handle)
     result = read_result(job, exit_code)
     plates = _read_plates(job, result)
     if presets is None:
@@ -191,27 +224,61 @@ def build_argv(
     return argv + flags + [str(m) for m in models]
 
 
-def _execute(argv: list[str], job: Path, timeout_s: int) -> int:
-    # stdin is the MCP channel on stdio: the slicer must never read it.
+def _start(argv: list[str], job: Path, log: BinaryIO) -> tuple[subprocess.Popen, int]:
+    """Start the supervisor, which starts the slicer and kills its group when the server is
+    gone. The caller closes the returned write end after the run."""
+    alive_r, alive_w = os.pipe()
+    try:
+        proc = subprocess.Popen(  # noqa: S603 - argv list, no shell; paths checked first
+            [sys.executable, "-I", str(SUPERVISOR), str(alive_r), *argv],
+            cwd=job,
+            stdin=subprocess.DEVNULL,  # stdin is the MCP channel: the slicer never reads it
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+            pass_fds=(alive_r,),
+        )
+    except (OSError, ValueError) as exc:
+        os.close(alive_w)
+        raise SliceError(f"cannot start the slicer: {exc}") from exc
+    finally:
+        os.close(alive_r)
+    return proc, alive_w
+
+
+def _start_failure(job: Path) -> str | None:
+    """The supervisor's one-line start failure, when the log's last line is one."""
+    try:
+        lines = (job / "slicer.log").read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    if lines and lines[-1].startswith(START_FAILED):
+        return lines[-1]
+    return None
+
+
+def _execute(
+    argv: list[str], job: Path, timeout_s: int, handle: SliceHandle | None = None
+) -> int:
+    handle = handle or SliceHandle()
     with (job / "slicer.log").open("wb") as log:
+        proc, alive_w = _start(argv, job, log)
         try:
-            proc = subprocess.Popen(  # noqa: S603 - argv list, no shell; paths checked first
-                argv,
-                cwd=job,
-                stdin=subprocess.DEVNULL,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                start_new_session=True,
-            )
-        except (OSError, ValueError) as exc:
-            raise SliceError(f"cannot start the slicer: {exc}") from exc
-        try:
-            proc.communicate(timeout=timeout_s)
-        except subprocess.TimeoutExpired:
-            _kill_group(proc.pid)
-            proc.wait()
-            raise SliceError(f"slicer timed out after {timeout_s} s") from None
-        _kill_group(proc.pid)  # helpers the slicer left behind
+            handle.attach(proc.pid)
+            try:
+                proc.communicate(timeout=timeout_s)
+            except subprocess.TimeoutExpired:
+                handle.detach()
+                _kill_group(proc.pid)
+                proc.wait()
+                raise SliceError(f"slicer timed out after {timeout_s} s") from None
+            handle.detach()
+            _kill_group(proc.pid)  # helpers the slicer left behind
+        finally:
+            handle.detach()
+            os.close(alive_w)
+    if proc.returncode == 127 and (line := _start_failure(job)):
+        raise SliceError(line)
     return proc.returncode
 
 
