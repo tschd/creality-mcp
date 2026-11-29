@@ -27,6 +27,17 @@ Current spec: `docs/plans/2026-10-09-creality-mcp-v1-spec.md`. V1.5 draft:
   From an x64 `vcvars64` shell, set `CMAKE_POLICY_VERSION_MINIMUM=3.5` (CMake 4 refuses
   `deps/CMakeLists.txt:23`), then run `.\build_release_vs2022.bat deps`, then `... slicer`
   (about 15 min each). `deps` exits 0 even when it fails: read the log.
+- Run the build with `C:\Users\tschd\repos\creality-build-fork.cmd [slicer]` (scheduled task
+  `CrealityForkBuild`). It logs to `C:\Users\tschd\repos\creality-build-logs\`. `slicer` skips
+  `deps`. It sets `_CL_=/MP4`: the default `/MP` (24 compiles) needs about 30 GB for
+  `libslic3r_gui`, and the desktop apps on mandalore already use most of the 31 GB. At `/MP4`
+  the slicer step took 60 min on 2026-11-29.
+- Before `install`, run `run_gettext.bat` (no arguments: it only writes the git-ignored `.mo`
+  files) and put `MicrosoftEdgeWebView2RuntimeInstallerX64.exe` (Microsoft's standalone
+  installer, not in the repo) in `package/runtime`. Without it, `install` stops.
+- Start the fork build only with `--datadir C:\Users\tschd\AppData\Local\creality-mcp\datadir`
+  (V1.5 spec, risk 1). Start a GUI as a scheduled task with an interactive principal
+  (`CrealityForkLook`): a program started over SSH runs in session 0, where no one sees it.
 
 ## Domain rules
 

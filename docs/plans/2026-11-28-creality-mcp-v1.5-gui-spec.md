@@ -57,8 +57,9 @@ Source references are in the fork `~/repos/crealityprint` at `59ae8cbb`. `master
     an older version folder into its own (`GUI_App.cpp:3585-3590`).
 11. `--datadir <folder>` gives the app its own data root: `GUI_Init.cpp:98` sets it, and
     `GUI_App.cpp:3574` then skips the default root and the migration (`:3600-3602`:
-    "Explicit --datadir ... never imports another installation"). Read in the source, not
-    run yet.
+    "Explicit --datadir ... never imports another installation"). Run 2026-11-29 on the
+    fork build: the app wrote only into the `--datadir` folder (`Creality Print\7.3 Alpha\`),
+    and the 4,436 files in `%APPDATA%\Creality` did not change (path, size and write time).
 12. A `CallAfter` function can run while a modal dialog is open, because the dialog has its
     own event loop. The fork has a scan for an open modal dialog: `wxTopLevelWindows` with
     `dlg->IsModal() && dlg->IsShown()` (`GUI_App.cpp:5058-5070`).
