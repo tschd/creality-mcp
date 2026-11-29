@@ -152,6 +152,7 @@ def test_cancelled_request_kills_slicer(tmp_path, server_cmd, reaper):
     assert wait_gone([pid, child])
     server.call(3, "list_printers", {})
     assert "result" in server.response(3)
+    assert "slice cancelled; slicer killed" in server.err_log.read_text(errors="replace")
 
 
 @pytest.mark.parametrize(
