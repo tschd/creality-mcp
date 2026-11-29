@@ -1,4 +1,6 @@
 import json
+import os
+import subprocess
 import time
 from pathlib import Path
 
@@ -248,3 +250,32 @@ def test_missing_slicer_reports_cannot_start(tmp_path):
         _execute(["/nonexistent/AppRun"], tmp_path, 30)
     assert str(err.value).startswith("cannot start the slicer: ")
     assert "No such file or directory" in str(err.value)
+
+
+def _fd_count() -> int:
+    return len(os.listdir("/proc/self/fd"))
+
+
+def test_no_fd_leak(settings, catalog, cube, monkeypatch, tmp_path, reaper):
+    reaper.jobs(settings.output)
+    monkeypatch.setenv("FAKE_MODE", "ok")
+    run_slice(req(cube), settings, catalog)  # warm-up: imports, caches
+    before = _fd_count()
+    run_slice(req(cube), settings, catalog)
+    monkeypatch.setenv("FAKE_MODE", "sleep")
+    with pytest.raises(SliceError, match="timed out"):
+        run_slice(req(cube), settings, catalog)  # the 2 s fixture timeout
+    with pytest.raises(SliceError, match="cannot start"):
+        _execute(["/nonexistent/AppRun"], tmp_path, 30)
+
+    def boom(*a, **k):
+        raise OSError("no fork")
+
+    monkeypatch.setattr(subprocess, "Popen", boom)
+    with pytest.raises(SliceError, match="cannot start the slicer: no fork"):
+        _execute(["/nonexistent/AppRun"], tmp_path, 30)
+    assert _fd_count() == before
+
+
+def test_real_exit_127_is_not_a_start_failure(tmp_path):
+    assert _execute(["/bin/sh", "-c", "echo plain line; exit 127"], tmp_path, 30) == 127

@@ -16,7 +16,6 @@ from tests.helpers import make_cube, wait_for_job, wait_gone
 REPO = Path(__file__).resolve().parent.parent
 FIXTURES = REPO / "tests" / "fixtures"
 
-PART_A = pytest.mark.xfail(strict=True, reason="needs the supervisor (Part A)")
 PART_B = pytest.mark.xfail(strict=True, reason="needs the cancel path (Part B)")
 
 
@@ -115,8 +114,8 @@ def _start_slice(server, tmp_path) -> tuple[int, int]:
 @pytest.mark.parametrize(
     "sig",
     [
-        pytest.param(signal.SIGTERM, id="SIGTERM", marks=PART_A),
-        pytest.param(signal.SIGKILL, id="SIGKILL", marks=PART_A),
+        pytest.param(signal.SIGTERM, id="SIGTERM"),
+        pytest.param(signal.SIGKILL, id="SIGKILL"),
         pytest.param(signal.SIGINT, id="SIGINT", marks=PART_B),
     ],
 )
@@ -162,7 +161,7 @@ def test_cancelled_request_kills_slicer(tmp_path, server_cmd, reaper):
 
 @pytest.mark.parametrize(
     "case",
-    [pytest.param("SIGTERM", marks=PART_A), pytest.param("SIGKILL-then-EOF", marks=PART_B)],
+    [pytest.param("SIGTERM"), pytest.param("SIGKILL-then-EOF", marks=PART_B)],
 )
 def test_slicer_dies_with_uv_wrapper(case, tmp_path, reaper):
     reaper.jobs(tmp_path / "jobs")
