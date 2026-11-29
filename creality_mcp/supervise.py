@@ -22,8 +22,10 @@ def _watch(fd: int) -> None:
                 break
         except InterruptedError:
             continue
-        except OSError:
-            break
+        except OSError as exc:
+            print(f"supervisor: pipe read failed: {exc}, killing group", flush=True)
+            os.killpg(0, signal.SIGKILL)
+    print("supervisor: server gone, killing group", flush=True)
     os.killpg(0, signal.SIGKILL)
 
 
