@@ -1,16 +1,19 @@
 import json
 import os
 import subprocess
+import threading
 import time
 from pathlib import Path
 
 import pytest
 
+from creality_mcp import slicer
 from creality_mcp.catalog import Catalog
 from creality_mcp.gcode import parse_gcode
 from creality_mcp.settings import Settings
 from creality_mcp.slicer import (
     SliceError,
+    SliceHandle,
     SliceRequest,
     _execute,
     _used_from_gcode,
@@ -18,7 +21,7 @@ from creality_mcp.slicer import (
     new_job_dir,
     run_slice,
 )
-from tests.helpers import running
+from tests.helpers import running, wait_for_job, wait_gone
 
 FIXTURES = Path(__file__).parent / "fixtures"
 PROFILES = FIXTURES / "profiles"
@@ -38,6 +41,11 @@ def settings(tmp_path):
         timeout_s=2,
         default_printer="A1 0.4 nozzle",
     )
+
+
+@pytest.fixture
+def settings_30(settings):
+    return settings.model_copy(update={"timeout_s": 30})
 
 
 @pytest.fixture
@@ -279,3 +287,49 @@ def test_no_fd_leak(settings, catalog, cube, monkeypatch, tmp_path, reaper):
 
 def test_real_exit_127_is_not_a_start_failure(tmp_path):
     assert _execute(["/bin/sh", "-c", "echo plain line; exit 127"], tmp_path, 30) == 127
+
+
+def test_cancel_kills_slicer(settings_30, catalog, cube, monkeypatch, reaper):
+    monkeypatch.setenv("FAKE_MODE", "sleep")
+    reaper.jobs(settings_30.output)
+    handle = SliceHandle()
+    errors: list[BaseException] = []
+
+    def work():
+        try:
+            run_slice(req(cube), settings_30, catalog, handle)
+        except BaseException as exc:
+            errors.append(exc)
+
+    thread = threading.Thread(target=work)
+    thread.start()
+    _, pid, child = wait_for_job(settings_30.output)
+    handle.cancel()
+    thread.join(timeout=2)
+    assert not thread.is_alive()
+    assert len(errors) == 1 and isinstance(errors[0], SliceError)
+    assert "timed out" not in str(errors[0])
+    assert wait_gone([pid, child])
+
+
+def test_cancel_before_start(settings_30, catalog, cube, monkeypatch, reaper):
+    monkeypatch.setenv("FAKE_MODE", "sleep")
+    reaper.jobs(settings_30.output)
+    handle = SliceHandle()
+    handle.cancel()
+    start = time.monotonic()
+    with pytest.raises(SliceError) as err:
+        run_slice(req(cube), settings_30, catalog, handle)
+    assert time.monotonic() - start < 2
+    assert "timed out" not in str(err.value)
+
+
+def test_cancel_after_completion_is_harmless(settings, catalog, cube, monkeypatch):
+    monkeypatch.setenv("FAKE_MODE", "ok")
+    handle = SliceHandle()
+    result = run_slice(req(cube), settings, catalog, handle)
+    kills: list[int] = []
+    monkeypatch.setattr(slicer, "_kill_group", kills.append)
+    handle.cancel()  # no group attached: no kill, no error
+    assert kills == []
+    assert result.plates[0].print_time_s == 750

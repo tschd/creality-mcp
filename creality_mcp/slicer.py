@@ -13,6 +13,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -32,6 +33,32 @@ SUPERVISOR = Path(__file__).with_name("supervise.py")
 
 class SliceError(Exception):
     """A failure whose message is safe to show Claude."""
+
+
+class SliceHandle:
+    """Lets another thread kill the slice that `run_slice` runs. Cancel before the slicer
+    starts kills it at once on attach; cancel after the run ends does nothing."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._pgid: int | None = None
+        self._cancelled = False
+
+    def attach(self, pgid: int) -> None:
+        with self._lock:
+            self._pgid = pgid
+            if self._cancelled:
+                _kill_group(pgid)
+
+    def detach(self) -> None:
+        with self._lock:
+            self._pgid = None
+
+    def cancel(self) -> None:
+        with self._lock:
+            self._cancelled = True
+            if self._pgid is not None:
+                _kill_group(self._pgid)
 
 
 @dataclass
@@ -60,7 +87,9 @@ class _Presets:
     filaments: list[Preset]
 
 
-def run_slice(req: SliceRequest, settings: Settings, catalog: Catalog) -> SliceResult:
+def run_slice(
+    req: SliceRequest, settings: Settings, catalog: Catalog, handle: SliceHandle | None = None
+) -> SliceResult:
     models = _check_models(req)
     is_3mf = models[0].suffix.lower() == ".3mf"
     overrides = req.overrides or {}
@@ -77,7 +106,7 @@ def run_slice(req: SliceRequest, settings: Settings, catalog: Catalog) -> SliceR
 
     job = new_job_dir(settings.output, settings.max_jobs)
     argv = build_argv(settings.app, job, presets, req.filament_ids, flags, models)
-    exit_code = _execute(argv, job, settings.timeout_s)
+    exit_code = _execute(argv, job, settings.timeout_s, handle)
     result = read_result(job, exit_code)
     plates = _read_plates(job, result)
     if presets is None:
@@ -228,18 +257,25 @@ def _start_failure(job: Path) -> str | None:
     return None
 
 
-def _execute(argv: list[str], job: Path, timeout_s: int) -> int:
+def _execute(
+    argv: list[str], job: Path, timeout_s: int, handle: SliceHandle | None = None
+) -> int:
+    handle = handle or SliceHandle()
     with (job / "slicer.log").open("wb") as log:
         proc, alive_w = _start(argv, job, log)
         try:
+            handle.attach(proc.pid)
             try:
                 proc.communicate(timeout=timeout_s)
             except subprocess.TimeoutExpired:
+                handle.detach()
                 _kill_group(proc.pid)
                 proc.wait()
                 raise SliceError(f"slicer timed out after {timeout_s} s") from None
+            handle.detach()
             _kill_group(proc.pid)  # helpers the slicer left behind
         finally:
+            handle.detach()
             os.close(alive_w)
     if proc.returncode == 127 and (line := _start_failure(job)):
         raise SliceError(line)
