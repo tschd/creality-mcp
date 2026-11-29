@@ -16,9 +16,6 @@ from tests.helpers import make_cube, wait_for_job, wait_gone
 REPO = Path(__file__).resolve().parent.parent
 FIXTURES = REPO / "tests" / "fixtures"
 
-PART_B = pytest.mark.xfail(strict=True, reason="needs the cancel path (Part B)")
-
-
 def _env(tmp_path, mode="sleep") -> dict:
     return {
         **os.environ,
@@ -116,7 +113,7 @@ def _start_slice(server, tmp_path) -> tuple[int, int]:
     [
         pytest.param(signal.SIGTERM, id="SIGTERM"),
         pytest.param(signal.SIGKILL, id="SIGKILL"),
-        pytest.param(signal.SIGINT, id="SIGINT", marks=PART_B),
+        pytest.param(signal.SIGINT, id="SIGINT"),
     ],
 )
 def test_slicer_dies_with_server(sig, tmp_path, server_cmd, reaper):
@@ -130,7 +127,6 @@ def test_slicer_dies_with_server(sig, tmp_path, server_cmd, reaper):
         assert server.popen.poll() is None  # non-goal: the server stays after SIGINT
 
 
-@PART_B
 def test_stdin_eof_ends_server_and_slicer(tmp_path, server_cmd, reaper):
     reaper.jobs(tmp_path / "jobs")
     server = _Server(server_cmd, _env(tmp_path), tmp_path)
@@ -141,7 +137,6 @@ def test_stdin_eof_ends_server_and_slicer(tmp_path, server_cmd, reaper):
     assert wait_gone([pid, child])
 
 
-@PART_B
 def test_cancelled_request_kills_slicer(tmp_path, server_cmd, reaper):
     reaper.jobs(tmp_path / "jobs")
     server = _Server(server_cmd, _env(tmp_path), tmp_path)
@@ -161,7 +156,7 @@ def test_cancelled_request_kills_slicer(tmp_path, server_cmd, reaper):
 
 @pytest.mark.parametrize(
     "case",
-    [pytest.param("SIGTERM"), pytest.param("SIGKILL-then-EOF", marks=PART_B)],
+    [pytest.param("SIGTERM"), pytest.param("SIGKILL-then-EOF")],
 )
 def test_slicer_dies_with_uv_wrapper(case, tmp_path, reaper):
     reaper.jobs(tmp_path / "jobs")
