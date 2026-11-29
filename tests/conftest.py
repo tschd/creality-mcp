@@ -12,7 +12,7 @@ _SUPPRESS = (ProcessLookupError, PermissionError, subprocess.TimeoutExpired)
 def _alive(pid: int) -> bool:
     try:
         state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):
         return False
     return state != "Z"
 

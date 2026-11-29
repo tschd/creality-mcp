@@ -6,7 +6,7 @@ def running(pid: int) -> bool:
     """False once the process is gone or a zombie (killed; its new parent reaps it later)."""
     try:
         state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):
         return False
     return state != "Z"
 
