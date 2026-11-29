@@ -1,6 +1,6 @@
 ---
 date: 2026-11-29
-status: building
+status: done
 ---
 
 # A slice ends with its server: implementation plan
