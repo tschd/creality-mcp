@@ -10,11 +10,13 @@ from creality_mcp.settings import Settings
 from creality_mcp.slicer import (
     SliceError,
     SliceRequest,
+    _execute,
     _used_from_gcode,
     log_tail,
     new_job_dir,
     run_slice,
 )
+from tests.helpers import running
 
 FIXTURES = Path(__file__).parent / "fixtures"
 PROFILES = FIXTURES / "profiles"
@@ -121,16 +123,7 @@ def test_timeout_kills_slicer(settings, catalog, cube, monkeypatch):
     assert time.monotonic() - start < 4
     [job] = settings.output.iterdir()
     for name in ("pid", "child_pid"):
-        assert not _running(int((job / name).read_text()))
-
-
-def _running(pid: int) -> bool:
-    """False once the process is gone or a zombie (killed; its new parent reaps it later)."""
-    try:
-        state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
-    except FileNotFoundError:
-        return False
-    return state != "Z"
+        assert not running(int((job / name).read_text()))
 
 
 def test_3mf_refuses_presets(settings, catalog, tmp_path):
@@ -248,3 +241,10 @@ def test_used_from_gcode_without_ids():
         "process": "unknown",
         "filaments": ["unknown"],
     }
+
+
+def test_missing_slicer_reports_cannot_start(tmp_path):
+    with pytest.raises(SliceError) as err:
+        _execute(["/nonexistent/AppRun"], tmp_path, 30)
+    assert str(err.value).startswith("cannot start the slicer: ")
+    assert "No such file or directory" in str(err.value)
