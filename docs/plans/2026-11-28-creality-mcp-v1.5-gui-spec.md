@@ -207,7 +207,7 @@ All bodies are JSON. Errors are `{"error": {"code", "message"}}`.
 
 | Route | Does | Returns |
 |---|---|---|
-| `GET /status` | nothing | app version, project name, `dirty`, `busy` (`idle`/`slicing`/`modal`), selected printer, process and filaments, plates with their objects |
+| `GET /status` | nothing | app version, project name, `dirty`, `busy` (`idle`/`slicing`/`exporting`/`modal`), selected printer, process and filaments, plates with their objects |
 | `POST /models` `{paths[], new_project}` | `load_files`; with `new_project` first a new project | the plates and objects after the load |
 | `POST /presets` `{printer?, process?, filaments?[]}` | selects each named preset | the selected presets after the change |
 | `POST /overrides` `{key: value}` | sets process settings in the open process preset (it shows as changed, not saved) | the changed keys with old and new values |
