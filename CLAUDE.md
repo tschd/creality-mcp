@@ -31,7 +31,13 @@ Current spec: `docs/plans/2026-10-09-creality-mcp-v1-spec.md`. V1.5 draft:
   `CrealityForkBuild`). It logs to `C:\Users\tschd\repos\creality-build-logs\`. `slicer` skips
   `deps`. It sets `_CL_=/MP4`: the default `/MP` (24 compiles) needs about 30 GB for
   `libslic3r_gui`, and the desktop apps on mandalore already use most of the 31 GB. At `/MP4`
-  the slicer step took 60 min on 2026-11-29.
+  the slicer step took 60 min on 2026-11-29, and 33 to 34 min on 2026-11-30, also for a
+  change in one file: plan each compile check as a 35-minute build.
+- V1.5 work scripts on mandalore are in `C:\Users\tschd\repos\creality-build-logs\mcp8\`
+  (`startbuild.ps1`, `run-forkstart.ps1`, `forkstop.ps1`, `call.ps1`, `setconf.ps1`). The
+  fork's `--datadir` config has `"automation_api": true` (plan
+  `docs/plans/2026-11-30-8-v1.5-fork-automation-api-plan.md`). The installed 7.2 has the same
+  exe name: stop the fork by its exe path or pid, never by the name `CrealityPrint.exe`.
 - Before `install`, run `run_gettext.bat` (no arguments: it only writes the git-ignored `.mo`
   files) and put `MicrosoftEdgeWebView2RuntimeInstallerX64.exe` (Microsoft's standalone
   installer, not in the repo) in `package/runtime`. Without it, `install` stops.
