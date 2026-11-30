@@ -109,3 +109,14 @@ def test_second_supervisor_does_not_hold_first_pipe(tmp_path, monkeypatch, reape
         assert proc_a.wait(timeout=2) == -signal.SIGKILL
     finally:
         os.close(fd_b)
+
+
+def test_kill_leaves_marker_in_log(tmp_path, monkeypatch, reaper):
+    monkeypatch.setenv("FAKE_MODE", "sleep")
+    proc, write_fd = _begin(tmp_path, reaper)
+    try:
+        _wait_pids(tmp_path)
+    finally:
+        os.close(write_fd)
+    proc.wait(timeout=2)
+    assert "supervisor: server gone, killing group" in (tmp_path / "slicer.log").read_text()

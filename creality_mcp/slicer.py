@@ -272,6 +272,8 @@ def _execute(
                 _kill_group(proc.pid)
                 proc.wait()
                 raise SliceError(f"slicer timed out after {timeout_s} s") from None
+            # Must come right after communicate returns (spec 2026-11-28 ruling on detach);
+            # the finally call is only the safety net.
             handle.detach()
             _kill_group(proc.pid)  # helpers the slicer left behind
         finally:

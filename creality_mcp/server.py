@@ -143,6 +143,7 @@ def build_server(settings: Settings) -> MCPServer:
                     run_slice, req, settings, cat, handle, abandon_on_cancel=True
                 )
             except anyio.get_cancelled_exc_class():
+                log.info("slice cancelled; slicer killed")
                 handle.cancel()
                 raise
         return asdict(result)
