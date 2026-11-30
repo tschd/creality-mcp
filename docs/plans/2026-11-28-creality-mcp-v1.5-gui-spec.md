@@ -238,7 +238,10 @@ All bodies are JSON. Errors are `{"error": {"code", "message"}}`.
 - **3MF with a script.** `POST /models` opens each `.3mf` before `load_files` and refuses
   it with 400 `post_process` when `Metadata/project_settings.config` has a non-empty
   `post_process`, whatever `different_settings_to_system` says. The GUI export runs that
-  script (spike 2026-11-30). `gui.py` checks the same before the `scp`.
+  script (spike 2026-11-30). `gui.py` checks the same before the `scp`. The file check can
+  miss a script (another entry name, an embedded preset), so `POST /slice` and
+  `POST /export` also give 409 `post_process` when the active config has a script.
+  `POST /models` accepts only `.stl`, `.obj`, `.3mf`, `.step` and `.stp`.
 - **Refused keys.** `/overrides` refuses what V1 refuses (`creality_mcp/overrides.py:38`):
   `post_process`, `filename_format`, the preset metadata keys and each key that ends in
   `_settings_id`. `gui.py` refuses them with the V1 `BLOCKED_KEYS`, and the C++ route
