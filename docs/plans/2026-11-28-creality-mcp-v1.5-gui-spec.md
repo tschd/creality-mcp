@@ -76,6 +76,27 @@ Source references are in the fork `~/repos/crealityprint` at `59ae8cbb`. `master
     and the slicer 14m40s: about 29 minutes for a clean build. Item 6 is open: the
     `install` step, the translations and the first look at the main window.
 
+Spike results, 2026-11-30, fork build `f4889dbb` on mandalore (plan #8, task 2):
+
+- Fact 4, holds: the new `/automation/` hook reads the method, the headers and a JSON body
+  (`spike/echo`: `body_length` 7).
+- Fact 5 and §Fork changes 2, holds: a `CallAfter` function from the `http_server` thread
+  runs on the GUI thread, and its result comes back through the `io_service`
+  (`spike/ping_gui`: 200).
+- Fact 7, part: `load_files` from that function loads `cube.stl` onto plate 0, with no
+  dialog. The slice is not checked yet.
+- Fact 11, holds again: 4,436 files in `%APPDATA%\Creality`, 0 changed after the fork ran
+  for 35 minutes with the API on.
+- Fact 12, holds: with a modal dialog open, the scan says `modal: true`, and a `CallAfter`
+  function still runs. The test dialog closes by itself.
+- Guards, hold: an `Origin` header → 403, a `Host` that is not the loopback name → 403, a
+  `POST` with no JSON content type → 400. A UNC path, a `\\?\` path, a path with `..`, a
+  path outside the job root and a path through a junction → 400 each.
+- Facts 8, 9 and 13, and the slice of fact 7: not checked. The `--datadir` of the fork has
+  only `Default Printer`: its first-run page ("Please select software mode") is open, and
+  no K2 preset is installed until a person completes it in the window.
+- A build of the fork takes 33 to 34 minutes at `/MP4`, also for a change in one file.
+
 Facts 7 to 9 and 11 to 13 show that the code exists. They do not show that a call from the
 HTTP thread works. The plan starts with a spike for each (§Build order, step 2).
 
