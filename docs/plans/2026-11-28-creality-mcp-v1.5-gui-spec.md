@@ -1,10 +1,11 @@
 ---
-status: draft
+status: building
 ---
 
 # creality-mcp V1.5: Claude drives the open CrealityPrint app
 
-Open item #3. V1 spec: `docs/plans/2026-10-09-creality-mcp-v1-spec.md` (§V1.5 boundary).
+Open items #3 (spec), #8 (fork part, plan
+`docs/plans/2026-11-30-8-v1.5-fork-automation-api-plan.md`) and #9 (`gui_*` tools). V1 spec: `docs/plans/2026-10-09-creality-mcp-v1-spec.md` (§V1.5 boundary).
 
 ## Goal
 
@@ -139,7 +140,8 @@ hooks.
    (fact 14). When it is off the app sends 404 for `/automation/` and behaves as upstream.
    TS sets it once in the fork build.
 5. **Session file.** With the switch on, the app writes `automation.json` at start, in the
-   data folder of the run (the `--datadir` folder, see §Rollout):
+   data folder of the run (`data_dir()`: `<--datadir folder>\Creality Print\<version>\`,
+   `src/libslic3r/utils.cpp:333`; plan audit 2026-11-30):
    `{"port", "token", "pid", "version"}`. It writes a temp file and renames it. The token
    is 32 random bytes, new at each start, and the app never logs it. The file has the
    access rights of the user's data folder. The app deletes the file at exit.
