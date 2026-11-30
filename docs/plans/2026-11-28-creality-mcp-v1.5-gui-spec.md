@@ -84,7 +84,7 @@ Spike results, 2026-11-30, fork build `f4889dbb` on mandalore (plan #8, task 2):
   runs on the GUI thread, and its result comes back through the `io_service`
   (`spike/ping_gui`: 200).
 - Fact 7, part: `load_files` from that function loads `cube.stl` onto plate 0, with no
-  dialog. The slice is not checked yet.
+  dialog. The slice: see the second part below.
 - Fact 11, holds again: 4,436 files in `%APPDATA%\Creality`, 0 changed after the fork ran
   for 35 minutes with the API on.
 - Fact 12, holds: with a modal dialog open, the scan says `modal: true`, and a `CallAfter`
@@ -92,10 +92,33 @@ Spike results, 2026-11-30, fork build `f4889dbb` on mandalore (plan #8, task 2):
 - Guards, hold: an `Origin` header → 403, a `Host` that is not the loopback name → 403, a
   `POST` with no JSON content type → 400. A UNC path, a `\\?\` path, a path with `..`, a
   path outside the job root and a path through a junction → 400 each.
-- Facts 8, 9 and 13, and the slice of fact 7: not checked. The `--datadir` of the fork has
-  only `Default Printer`: its first-run page ("Please select software mode") is open, and
-  no K2 preset is installed until a person completes it in the window.
 - A build of the fork takes 33 to 34 minutes at `/MP4`, also for a change in one file.
+
+Spike results, 2026-11-30 (second part), same build, after TS completed the first-run page
+of the fork (printer Creality K2 Plus 0.4 nozzle). No call sent anything to a printer:
+
+- Fact 7, holds: `cube.stl` loads, `select_plate` + `reslice` ends in less than 3 s, and
+  `get_slice_result()` has 5,758 moves and 682 s.
+- Fact 8, holds for a name that exists: process and filament change, and change back
+  (`selected_after`). **Fails for a name that does not exist:** `Tab::select_preset("0.16mm
+  Optimal @Creality K2 Plus 0.4 nozzle")` returns true and selects `0.06mm Standard
+  @Creality GS-03 0.2 nozzle`, a preset of another printer. See the ruling in §Decisions.
+- Fact 9, holds: `export_gcode_to_path` writes 302,534 bytes with the K2 Plus preset ids
+  in the G-code, with no file dialog and no warnings dialog (`modal` false after it).
+- Fact 13, holds: after a 3MF with changed process keys loads, `dirty_before.process` is
+  true, and the route does not select without `allow_dirty`.
+- Risk "a loaded 3MF carries `post_process`", **holds as a risk**. The test 3MF has
+  `post_process` in its project config and that key in `different_settings_to_system[0]`.
+  It loads, and the export runs the script (the marker file has `ran <temp>\.gcode.pp`). A
+  3MF without the key in that list loads the preset value instead
+  (`PresetBundle.cpp:4041-4053`). See §Endpoints, `POST /models`.
+- Fact 11, holds for the fork: 19 lines changed in `%APPDATA%\Creality\Creality Print\7.3`,
+  all from the installed 7.2 (pid 36232 closed at 15:06, pid 69968 started at 15:07). No
+  file holds a fork pid. The check is weaker than the first: 7.2 ran in the same window.
+- A hard stop of the fork (`forkstop.ps1`) with models on the plate leaves a backup in
+  `%LOCALAPPDATA%\Temp\crealityprint_model\<day>\<time>#<pid>#…`. The next start opens a
+  restore dialog (`modal` true) that no script can close. Removing the folders of that pid
+  before the start (`clearbackup.ps1 <pid>`) prevents it.
 
 Facts 7 to 9 and 11 to 13 show that the code exists. They do not show that a call from the
 HTTP thread works. The plan starts with a spike for each (§Build order, step 2).
@@ -207,7 +230,15 @@ All bodies are JSON. Errors are `{"error": {"code", "message"}}`.
   (`fs::weakly_canonical`) and compares its parts with the job root, without case. It
   refuses `..`, UNC and `\\?\` paths, and a junction or symlink in the path. `/export`
   needs the extension `.gcode` and an existing parent folder.
-- **Preset names.** An unknown name gives 404 with close matches.
+- **Preset names.** An unknown name gives 404 with close matches. Before `select_preset`,
+  the route finds the name in the preset collection, visible and compatible with the
+  selected printer. After the call, it compares the selection with the name. A difference
+  gives 500 `preset_mismatch`. `Tab::select_preset` alone selects another
+  preset for an unknown name (spike 2026-11-30).
+- **3MF with a script.** `POST /models` opens each `.3mf` before `load_files` and refuses
+  it with 400 `post_process` when `Metadata/project_settings.config` has a non-empty
+  `post_process`, whatever `different_settings_to_system` says. The GUI export runs that
+  script (spike 2026-11-30). `gui.py` checks the same before the `scp`.
 - **Refused keys.** `/overrides` refuses what V1 refuses (`creality_mcp/overrides.py:38`):
   `post_process`, `filename_format`, the preset metadata keys and each key that ends in
   `_settings_id`. `gui.py` refuses them with the V1 `BLOCKED_KEYS`, and the C++ route
@@ -283,8 +314,11 @@ and the V1 tools still work.
   it does not hold, the work stops and this risk goes to TS.
 - **A modal dialog is open.** `load_files` can ask a question (3MF version, several
   files). The modal scan reports it; no route closes a dialog. Claude tells TS.
-- **A loaded 3MF carries `post_process`.** Not checked for the GUI. A spike of step 2 loads
-  such a 3MF and exports; when a script runs, `POST /models` refuses a 3MF with that key.
+- **A loaded 3MF carries `post_process`.** Checked 2026-11-30: the export runs the script.
+  `POST /models` refuses a 3MF with that key (§Endpoints, "3MF with a script").
+- **A hard stop leaves a restore dialog.** The next start shows it, and the API reports
+  `modal`. Test scripts remove the backup folders of the stopped pid before a start;
+  Claude never stops TS's app (ruling of 2026-11-29).
 - **Upstream moves.** The branch rebases on each upstream release. Small hooks in
   `HttpServer.cpp` keep the conflicts short; a rebuild takes about 29 minutes.
 - **A 29-minute build uses all cores of mandalore.** It is TS's workstation. A build
@@ -329,6 +363,12 @@ and the V1 tools still work.
 - Ruling: the fork build runs next to the installed Creality Print 7.2, with its own
   `--datadir`, until V1.5 works — TS «yes to all three», 2026-11-29, Open Items #3 Answer
   line. The first start on 2026-11-29 left `%APPDATA%\Creality` as it was (fact 11).
+- Ruling: `POST /presets` checks the name before `select_preset` and the selection after
+  it — `select_preset` returns true and selects another printer's preset for an unknown
+  name (spike 2026-11-30) — cost if wrong: one lookup and one compare per call.
+- Ruling: `POST /models` refuses a 3MF with a non-empty `post_process` in its project
+  config, in C++ and in `gui.py` — the GUI export runs it (spike 2026-11-30) — cost if
+  wrong: TS strips the key from such a 3MF before loading it through Claude.
 
 ## Open questions
 
