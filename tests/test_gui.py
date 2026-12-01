@@ -230,6 +230,9 @@ def test_3mf_checks(gui_settings, fake_fork, remote_root, tmp_path, config, refu
             "2 project configs",
         ),
         ({"Metadata/other.config": '{"post_process": "x"}'}, "sets post_process"),
+        ({"Metadata/process_settings_1.json": '{"post_process": "x"}'}, "sets post_process"),
+        ({"metadata/Filament_Settings_2": '{"post_process": ["x"]}'}, "sets post_process"),
+        ({"Metadata/plate_1.png": b"\x89PNG\x00\xff"}, None),
         ({"Metadata/other.config": '{"a": {"post\\u005fprocess": ["x"]}}'}, "sets post_process"),
         (
             {

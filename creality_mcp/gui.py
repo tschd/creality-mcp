@@ -108,6 +108,24 @@ def _norm_entry(entry: str) -> str:
     return entry.replace("\\", "/").lstrip("/").casefold()
 
 
+# The loader reads embedded presets by name prefix only, whatever the suffix
+# (CrealityPrint bbs_3mf.cpp:2571-2583).
+_PRESET_PREFIXES = (
+    "metadata/print_setting_",
+    "metadata/process_settings_",
+    "metadata/filament_settings_",
+    "metadata/machine_settings_",
+)
+
+
+def _settings_entry(entry: str) -> bool:
+    """An entry the loader can read as settings: each metadata/*.config, and each name
+    with an embedded-preset prefix."""
+    return entry.startswith("metadata/") and (
+        entry.endswith(".config") or entry.startswith(_PRESET_PREFIXES)
+    )
+
+
 def _scripted(post: object) -> bool:
     if isinstance(post, list):
         return any(isinstance(p, str) and p for p in post)
@@ -202,8 +220,7 @@ def check_3mf(path: Path) -> None:
             configs = [
                 (_norm_entry(i.filename), z.read(i))
                 for i in z.infolist()
-                if _norm_entry(i.filename).startswith("metadata/")
-                and _norm_entry(i.filename).endswith(".config")
+                if _settings_entry(_norm_entry(i.filename))
             ]
     except (zipfile.BadZipFile, OSError) as exc:
         raise GuiError(f"{name}: not a readable 3MF") from exc
