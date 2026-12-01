@@ -12,7 +12,8 @@ GCODE = Path(__file__).parent / "fixtures" / "gcode" / "creality_k2.gcode"
 
 
 def idle_job() -> dict:
-    return {"state": "idle", "message": "", "percent": 0, "plate": -1, "started": 0, "path": ""}
+    # The fork leaves out "started" until a job has run (AutomationApi.cpp JobState::to_json).
+    return {"state": "idle", "message": "", "percent": 0, "plate": -1, "path": ""}
 
 
 class FakeFork:

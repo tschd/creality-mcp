@@ -285,6 +285,11 @@ def check_model_paths(models: list[str]) -> list[Path]:
     return paths
 
 
+def _started(job: dict) -> object:
+    """A job's start time. The fork leaves out "started" until the job has run: that is 0."""
+    return job.get("started", 0)
+
+
 def _field(reply: object, *keys: str, route: str) -> object:
     """Walk `keys` into a fork reply. A missing key or a wrong type is a GuiError."""
     value = reply
@@ -603,8 +608,8 @@ class GuiClient:
             override_error = conn.status.get("override_error")
             if override_error:
                 raise GuiError(f"override failed: {override_error}")
-            s0 = _field(conn.get("/slice"), "started", route="/slice")
-            e0 = _field(conn.get("/export"), "started", route="/export")
+            s0 = _started(conn.get("/slice"))
+            e0 = _started(conn.get("/export"))
             deadline = time.monotonic() + self.settings.gui_timeout_s
             n = self._start_slice(conn, plate)
             job = self._wait_job(conn, "slice", s0, deadline, handle)
@@ -651,7 +656,7 @@ class GuiClient:
                 raise GuiError("cancelled")
             job = conn.get(f"/{kind}")
             route = f"/{kind}"
-            started = _field(job, "started", route=route)
+            started = _started(job)
             if started != first and _field(job, "state", route=route) in ("done", "failed"):
                 break
             if time.monotonic() >= deadline:

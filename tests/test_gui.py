@@ -317,8 +317,8 @@ def test_model_checks(gui_settings, fake_fork, tmp_path):
 
 
 def test_reply_without_key(gui_settings, fake_fork):
-    fake_fork.fail[("GET", "/slice")] = (200, {"state": "idle"})
-    with pytest.raises(GuiError, match=r"fork reply to /slice has no 'started'"):
+    fake_fork.fail[("POST", "/slice")] = (200, {"ok": True})
+    with pytest.raises(GuiError, match=r"fork reply to /slice has no 'plate'"):
         _client(gui_settings).slice()
 
 
