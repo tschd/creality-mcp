@@ -1,6 +1,6 @@
 ---
 date: 2026-12-01
-status: building
+status: done
 ---
 
 # Item #9: the `gui_*` tools in creality-mcp

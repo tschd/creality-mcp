@@ -1,5 +1,5 @@
 ---
-status: building
+status: done
 ---
 
 # creality-mcp V1.5: Claude drives the open CrealityPrint app
@@ -313,7 +313,7 @@ and the V1 tools still work.
 5. This repo: `gui.py`, the tools, the unit tests, the integration test, README.
 
 Steps 1 to 4 are done (2026-11-30): fork branch `automation-api` at `2041512c`, smoke 42 PASS,
-0 FAIL, switch-off 2 PASS, 0 FAIL (plan #8). Step 5 is item #9.
+0 FAIL, switch-off 2 PASS, 0 FAIL (plan #8). Step 5 is item #9, merged 2026-12-01 at `44fe3ec`.
 
 ## Rollout and rollback
 
