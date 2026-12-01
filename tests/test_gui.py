@@ -3,6 +3,8 @@ import logging
 import shutil
 import socket
 import subprocess
+import threading
+import time
 import zipfile
 from pathlib import Path
 
@@ -10,7 +12,8 @@ import pytest
 
 from creality_mcp.gui import GuiClient, GuiError, GuiHandle
 from creality_mcp.slicer import JOB_NAME
-from tests.conftest import SESSION_DIR
+from tests.conftest import FIXTURES, SESSION_DIR
+from tests.gui_fakes import idle_job
 from tests.helpers import make_cube, wait_gone
 
 SESSION_FILE = "datadir/Creality Print/7.3 Alpha/automation.json"
@@ -314,3 +317,204 @@ def test_overrides_body(gui_settings, fake_fork):
     r = _client(gui_settings).set_overrides({"layer_height": 0.28})
     assert fake_fork.requests[-1] == ("POST", "/overrides", {"layer_height": 0.28})
     assert "changed" in r
+
+
+# --- Task 4: slice ---------------------------------------------------------------------------
+
+GCODE_SIZE = (FIXTURES / "gcode/creality_k2.gcode").stat().st_size
+K2_USED = {
+    "printer": "Creality K2 Plus 0.4 nozzle",
+    "process": "0.20mm Standard @Creality K2 Plus 0.4 nozzle",
+    "filaments": ["Hyper PLA @Creality K2 Plus 0.4 nozzle"],
+    "overrides": {},
+}
+
+
+def _job(state: str, started: int = 1000, plate: int = 0, **extra) -> dict:
+    return {**idle_job(), "state": state, "started": started, "plate": plate, **extra}
+
+
+def _posts(fork, route: str) -> list[dict]:
+    return [b for m, r, b in fork.requests if m == "POST" and r == route]
+
+
+def test_slice_ok(gui_settings, fake_fork):
+    r = _client(gui_settings).slice(0)
+    assert r.plates[0].plate == 1
+    assert r.plates[0].print_time_s == 750
+    assert r.plates[0].filament_g == [4.34]
+    assert r.used == K2_USED
+    assert Path(r.job_dir, "plate_1.gcode").is_file()
+    assert _posts(fake_fork, "/export")[0]["path"].endswith("\\plate_1.gcode")
+
+
+def test_slice_default_plate(gui_settings, fake_fork):
+    fake_fork.status["plates"]["current_plate"] = 1
+    r = _client(gui_settings).slice()
+    assert _posts(fake_fork, "/slice") == [{}]
+    assert _posts(fake_fork, "/export")[0]["path"].endswith("\\plate_2.gcode")
+    assert r.plates[0].plate == 2
+
+
+def test_slice_negative_plate(gui_settings, fake_fork):
+    with pytest.raises(GuiError, match="0-based index"):
+        _client(gui_settings).slice(-1)
+    assert fake_fork.requests == []
+
+
+def test_slice_busy(gui_settings, fake_fork):
+    busy = {"error": {"code": "busy", "message": "a slice runs"}}
+    fake_fork.fail[("POST", "/slice")] = (409, busy)
+    with pytest.raises(GuiError, match="busy: a slice runs"):
+        _client(gui_settings).slice(0)
+
+
+def test_slice_failed(gui_settings, fake_fork):
+    fake_fork.slice_script = [_job("failed", message="empty plate")]
+    with pytest.raises(GuiError, match="slice failed: empty plate"):
+        _client(gui_settings).slice(0)
+
+
+def test_slice_override_error(gui_settings, fake_fork):
+    fake_fork.status["override_error"] = "bad value for layer_height"
+    with pytest.raises(GuiError, match="override failed: bad value for layer_height"):
+        _client(gui_settings).slice(0)
+    assert _posts(fake_fork, "/slice") == []
+
+
+def test_slice_ignores_previous_done(gui_settings, fake_fork):
+    old = _job("done", started=500)
+    fake_fork._active["slice"] = [old]
+    fake_fork.slice_script = [old, _job("running"), _job("done", percent=100)]
+    r = _client(gui_settings).slice(0)
+    assert r.plates[0].plate == 1
+    posted = [i for i, (m, rt, _) in enumerate(fake_fork.requests) if (m, rt) == ("POST", "/slice")]
+    later = [x for x in fake_fork.requests[posted[0] :] if x[:2] == ("GET", "/slice")]
+    assert len(later) >= 3
+
+
+def test_slice_504_then_starts(gui_settings, fake_fork):
+    fake_fork.post_504 = {"/slice"}
+    idle = idle_job()
+    fake_fork.slice_script = [idle, idle, idle, _job("running"), _job("done", percent=100)]
+    assert _client(gui_settings).slice(0).plates[0].plate == 1
+
+
+def test_slice_504_never_starts(gui_settings, fake_fork):
+    fake_fork.post_504 = {"/slice"}
+    fake_fork.slice_script = [idle_job()]
+    with pytest.raises(GuiError, match="did not start yet and can still start"):
+        _client(gui_settings).slice(0)
+
+
+def test_export_504_then_starts(gui_settings, fake_fork):
+    fake_fork.post_504 = {"/export"}
+    done = _job("done", started=2000, percent=100, result={"size": GCODE_SIZE})
+    idle = idle_job()
+    fake_fork.export_script = [idle, idle, _job("running", started=2000), done]
+    assert _client(gui_settings).slice(0).plates[0].plate == 1
+
+
+def test_export_504_never_starts(gui_settings, fake_fork):
+    fake_fork.post_504 = {"/export"}
+    fake_fork.export_script = [idle_job()]
+    with pytest.raises(GuiError, match="export did not start yet and can still start"):
+        _client(gui_settings).slice(0)
+
+
+def test_slice_deadline(gui_settings, fake_fork):
+    fake_fork.slice_script = [_job("running")]
+    with pytest.raises(GuiError, match=r"still running.*can still finish"):
+        _client(gui_settings).slice(0)
+
+
+def test_slice_size_mismatch(gui_settings, fake_fork):
+    fake_fork.export_script = [_job("done", started=2000, result={"size": 1})]
+    with pytest.raises(GuiError, match="bytes"):
+        _client(gui_settings).slice(0)
+
+
+def test_slice_prunes_remote(gui_settings, fake_fork, remote_root):
+    settings = gui_settings.model_copy(update={"max_jobs": 2})
+    for name in ("20260101T000000Z-aaaaaa", "20260102T000000Z-bbbbbb", "20260103T000000Z-cccccc"):
+        (_jobs(remote_root) / name).mkdir()
+    _client(settings).slice(0)
+    names = {p.name for p in _jobs(remote_root).iterdir()}
+    assert "20260103T000000Z-cccccc" in names
+    assert len(names) == 2
+    assert "20260101T000000Z-aaaaaa" not in names
+
+
+def _slice_in_thread(client, handle) -> tuple[threading.Thread, list]:
+    out: list = []
+
+    def run():
+        try:
+            client.slice(0, handle)
+        except GuiError as exc:
+            out.append(str(exc))
+
+    thread = threading.Thread(target=run)
+    thread.start()
+    return thread, out
+
+
+def _wait_polling(fork) -> None:
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        reqs = list(fork.requests)
+        posts = [i for i, (m, r, _) in enumerate(reqs) if (m, r) == ("POST", "/slice")]
+        if posts and any(x[:2] == ("GET", "/slice") for x in reqs[posts[0] :]):
+            return
+        time.sleep(0.02)
+    raise AssertionError("the slice never started polling")
+
+
+def test_cancel_releases_lock(gui_settings, fake_fork):
+    settings = gui_settings.model_copy(update={"gui_timeout_s": 30})
+    client = _client(settings)
+    fake_fork.slice_script = [_job("running")]
+    handle = GuiHandle()
+    thread, out = _slice_in_thread(client, handle)
+    _wait_polling(fake_fork)
+    handle.cancel()
+    t0 = time.monotonic()
+    assert client.status()["reachable"] is True
+    client.select_presets(printer="X")
+    assert time.monotonic() - t0 < 5
+    thread.join(5)
+    assert not thread.is_alive()
+    assert out == ["cancelled"]
+
+
+def test_status_during_slice(gui_settings, fake_fork):
+    settings = gui_settings.model_copy(update={"gui_timeout_s": 30})
+    client = _client(settings)
+    fake_fork.slice_script = [_job("running")]
+    fake_fork.status["slice"] = _job("running")
+    handle = GuiHandle()
+    thread, _out = _slice_in_thread(client, handle)
+    _wait_polling(fake_fork)
+    t0 = time.monotonic()
+    result = client.status()
+    assert time.monotonic() - t0 < 5
+    assert result["slice"]["state"] == "running"
+    handle.cancel()
+    thread.join(5)
+    assert not thread.is_alive()
+
+
+def test_nothing_on_stdout(gui_settings, fake_fork, tmp_path, capfd):
+    client = _client(gui_settings)
+    client.load_models([str(_cube(tmp_path))])
+    client.slice(0)
+    assert capfd.readouterr().out == ""
+
+
+def test_tunnels_gone_after_slice_error(gui_settings, fake_fork, tmp_path):
+    fake_fork.slice_script = [_job("failed", message="empty plate")]
+    with pytest.raises(GuiError):
+        _client(gui_settings).slice(0)
+    pids = [int(p) for p in (tmp_path / "tunnel_pids").read_text().split()]
+    assert pids
+    assert wait_gone(pids, 5)

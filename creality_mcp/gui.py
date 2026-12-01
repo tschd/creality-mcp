@@ -23,9 +23,10 @@ import zipfile
 from collections.abc import Iterator
 from pathlib import Path
 
+from creality_mcp.gcode import parse_gcode
 from creality_mcp.overrides import is_blocked_key
 from creality_mcp.settings import Settings
-from creality_mcp.slicer import JOB_NAME, SliceError, new_job_dir
+from creality_mcp.slicer import JOB_NAME, SliceError, SliceResult, new_job_dir, used_from_gcode
 
 log = logging.getLogger(__name__)
 
@@ -464,6 +465,90 @@ class GuiClient:
                 raise GuiError(f"setting '{key}' cannot be overridden")
         with self._lock, self._session(handle) as conn:
             return conn.post("/overrides", overrides)
+
+    def slice(self, plate: int | None = None, handle: GuiHandle | None = None) -> SliceResult:
+        if plate is not None and plate < 0:
+            raise GuiError("plate is the 0-based index from gui_status plates.plates[].index")
+        with self._lock, self._session(handle) as conn:
+            override_error = conn.status.get("override_error")
+            if override_error:
+                raise GuiError(f"override failed: {override_error}")
+            s0 = conn.get("/slice")["started"]
+            e0 = conn.get("/export")["started"]
+            deadline = time.monotonic() + self.settings.gui_timeout_s
+            n = self._start_slice(conn, plate)
+            job = self._wait_job(conn, "slice", s0, deadline, handle)
+            if n is None:
+                n = job["plate"]
+            local_job, remote_job = self._new_remote_job(handle)
+            remote_path = f"{remote_job}\\plate_{n + 1}.gcode"
+            self._start_export(conn, n, remote_path)
+            job = self._wait_job(conn, "export", e0, deadline, handle)
+            local = local_job / f"plate_{n + 1}.gcode"
+            self._fetch_gcode(local, remote_path, job, deadline, handle)
+        stats = parse_gcode(local, plate=n + 1)
+        return SliceResult(
+            job_dir=str(local_job),
+            plates=[stats],
+            used={**used_from_gcode(stats), "overrides": {}},
+            missing_stats=sorted(stats.missing),
+        )
+
+    @staticmethod
+    def _post_start(conn: _Conn, route: str, body: dict) -> dict | None:
+        """POST a start route. A 504 means the window may still start it: return None."""
+        try:
+            return conn.post(route, body)
+        except ForkError as exc:
+            if exc.status == 504:
+                return None
+            raise
+
+    def _start_slice(self, conn: _Conn, plate: int | None) -> int | None:
+        reply = self._post_start(conn, "/slice", {} if plate is None else {"plate": plate})
+        return None if reply is None else reply["plate"]
+
+    def _start_export(self, conn: _Conn, n: int, remote_path: str) -> None:
+        self._post_start(conn, "/export", {"plate": n, "path": remote_path})
+
+    def _wait_job(
+        self, conn: _Conn, kind: str, first: int, deadline: float, handle: GuiHandle | None
+    ) -> dict:
+        """Poll GET /<kind> until a job newer than `first` is done. Returns it."""
+        job: dict = {}
+        while True:
+            if handle is not None and handle.cancelled:
+                raise GuiError("cancelled")
+            job = conn.get(f"/{kind}")
+            if job["started"] != first and job["state"] in ("done", "failed"):
+                break
+            if time.monotonic() >= deadline:
+                raise GuiError(self._deadline_message(kind, job["started"] != first))
+            time.sleep(self.poll_s)
+        if job["state"] == "failed":
+            raise GuiError(f"{kind} failed: {job.get('message', '')}")
+        return job
+
+    def _deadline_message(self, kind: str, started: bool) -> str:
+        if not started:
+            return (
+                f"the {kind} did not start yet and can still start in the window; "
+                "call gui_status before a retry"
+            )
+        return (
+            f"the {kind} is still running after {self.settings.gui_timeout_s} s "
+            "and can still finish in the window; call gui_status"
+        )
+
+    def _fetch_gcode(
+        self, local: Path, remote_path: str, job: dict, deadline: float, handle: GuiHandle | None
+    ) -> None:
+        self._scp(
+            [self._scp_path(remote_path)], str(local), max(1.0, deadline - time.monotonic()), handle
+        )
+        size, expected = local.stat().st_size, job["result"]["size"]
+        if size != expected:
+            raise GuiError(f"copied G-code is {size} bytes, the export wrote {expected}")
 
     # --- public --------------------------------------------------------------------------
 
