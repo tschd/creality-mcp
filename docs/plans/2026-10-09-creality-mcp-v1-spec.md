@@ -102,7 +102,7 @@ Out (V1):
 
 ### Stack
 
-Python 3.13, `uv`, `mcp==2.0.0` (`mcp.server.mcpserver.MCPServer`, `ToolError` from
+Python 3.13, `uv`, `mcp==2.2.0` (2.0.0 until #10) (`mcp.server.mcpserver.MCPServer`, `ToolError` from
 `mcp.server.mcpserver.exceptions`), `pydantic`, `pydantic-settings`, `ruff`, `pytest`.
 This is the home-ops stack (`~/repos/home-ops/pyproject.toml`). home-ops serves streamable
 HTTP; V1 serves stdio: `server.run()` (default `transport="stdio"`).
