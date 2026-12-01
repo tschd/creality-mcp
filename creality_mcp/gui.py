@@ -19,10 +19,13 @@ import subprocess
 import tempfile
 import threading
 import time
+import zipfile
 from collections.abc import Iterator
 from pathlib import Path
 
+from creality_mcp.overrides import is_blocked_key
 from creality_mcp.settings import Settings
+from creality_mcp.slicer import JOB_NAME, SliceError, new_job_dir
 
 log = logging.getLogger(__name__)
 
@@ -32,6 +35,8 @@ HTTP_TIMEOUT_S = 40
 FORBIDDEN_PATH_CHARS = '"%&|^<>\r\n\x00'
 STALE = "app not running (stale automation.json)"
 SSH_OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5"]
+MODEL_SUFFIXES = {".stl", ".obj", ".3mf", ".step", ".stp"}
+PROJECT_CONFIG = "Metadata/project_settings.config"
 
 
 class GuiError(Exception):
@@ -94,6 +99,70 @@ def _check_remote_path(path: str) -> str:
     if any(c in path for c in FORBIDDEN_PATH_CHARS):
         raise GuiError("remote path has a character that cmd.exe could misread")
     return path
+
+
+def check_3mf(path: Path) -> None:
+    """Refuse a 3MF whose project config holds a post_process script: the window's export
+    would run it."""
+    name = path.name
+    try:
+        with zipfile.ZipFile(path) as z:
+            try:
+                info = z.getinfo(PROJECT_CONFIG)
+            except KeyError:
+                return
+            raw = z.read(info)
+    except (zipfile.BadZipFile, OSError) as exc:
+        raise GuiError(f"{name}: not a readable 3MF") from exc
+    except (RuntimeError, EOFError, zipfile.LargeZipFile, NotImplementedError):
+        raise GuiError(_unreadable_config(name)) from None
+    try:
+        config = json.loads(raw)
+    except ValueError:
+        raise GuiError(_unreadable_config(name)) from None
+    if not isinstance(config, dict):
+        raise GuiError(_unreadable_config(name))
+    post = config.get("post_process")
+    if isinstance(post, list):
+        scripted = any(isinstance(p, str) and p for p in post)
+    else:
+        scripted = isinstance(post, str) and bool(post)
+    if scripted:
+        raise GuiError(
+            f"{name}: this 3MF has a post_process script in its project config, and the "
+            "window's export would run it. Strip the key before loading it through Claude."
+        )
+
+
+def _unreadable_config(name: str) -> str:
+    return (
+        f"{name}: its project config is not readable JSON, so it cannot be checked for a "
+        "post_process script"
+    )
+
+
+def check_model_paths(models: list[str]) -> list[Path]:
+    if not models:
+        raise GuiError("no model given")
+    paths: list[Path] = []
+    seen: set[str] = set()
+    for text in models:
+        if "\x00" in text:
+            raise GuiError("a model path has a NUL character")
+        path = Path(text).expanduser().resolve()
+        if not path.is_file():
+            raise GuiError(f"{text}: not a file")
+        if path.suffix.lower() not in MODEL_SUFFIXES:
+            raise GuiError(
+                f"{path.name}: not a supported model (use {', '.join(sorted(MODEL_SUFFIXES))})"
+            )
+        if path.name in seen:
+            raise GuiError(f"two models are named {path.name}; rename one")
+        seen.add(path.name)
+        if path.suffix.lower() == ".3mf":
+            check_3mf(path)
+        paths.append(path)
+    return paths
 
 
 class _UnixHTTPConnection(http.client.HTTPConnection):
@@ -323,6 +392,78 @@ class GuiClient:
             if conn.status.get("app_version") != version:
                 raise GuiError(STALE)
             yield conn
+
+    # --- remote job folders --------------------------------------------------------------
+
+    def _prune_remote(self, job_root: str, handle: GuiHandle | None) -> None:
+        """Delete the oldest job folders on the host beyond `max_jobs - 1`. Never raises."""
+        try:
+            root = _check_remote_path(job_root)
+            out = self._ssh(f'dir /b /ad "{root}"', handle)
+            names = sorted(
+                n for n in (line.strip() for line in out.splitlines()) if JOB_NAME.match(n)
+            )
+            for name in names[: max(0, len(names) - (self.settings.max_jobs - 1))]:
+                self._ssh(f'rmdir /s /q "{root}\\{name}"', handle)
+        except GuiError as exc:
+            log.warning("remote prune failed: %s", exc)
+
+    def _new_remote_job(self, handle: GuiHandle | None) -> tuple[Path, str]:
+        job_root = self._roots()[0]
+        self._prune_remote(job_root, handle)
+        try:
+            local_job = new_job_dir(self.settings.output, self.settings.max_jobs)
+        except SliceError as exc:
+            raise GuiError(str(exc)) from exc
+        remote_job = f"{job_root}\\{local_job.name}"
+        self._ssh(f'mkdir "{_check_remote_path(remote_job)}"', handle)
+        return local_job, remote_job
+
+    # --- write tools ---------------------------------------------------------------------
+
+    def load_models(
+        self, models: list[str], new_project: bool = False, handle: GuiHandle | None = None
+    ) -> dict:
+        paths = check_model_paths(models)
+        with self._lock, self._session(handle) as conn:
+            local_job, remote_job = self._new_remote_job(handle)
+            copies = []
+            for path in paths:
+                copies.append(Path(shutil.copy2(path, local_job / path.name)))
+            self._scp(
+                [str(c) for c in copies],
+                self._scp_path(remote_job + "\\"),
+                self.settings.gui_timeout_s,
+                handle,
+            )
+            body = {"paths": [f"{remote_job}\\{p.name}" for p in paths], "new_project": new_project}
+            reply = conn.post("/models", body)
+        return {**reply, "job_dir": str(local_job)}
+
+    def select_presets(
+        self,
+        printer: str | None = None,
+        process: str | None = None,
+        filaments: list[str] | None = None,
+        handle: GuiHandle | None = None,
+    ) -> dict:
+        given = {"printer": printer, "process": process, "filaments": filaments}
+        body = {k: v for k, v in given.items() if v is not None}
+        if not body:
+            raise GuiError("name at least one of printer, process, filaments")
+        with self._lock, self._session(handle) as conn:
+            return conn.post("/presets", body)
+
+    def set_overrides(
+        self, overrides: dict[str, str | int | float | bool], handle: GuiHandle | None = None
+    ) -> dict:
+        if not overrides:
+            raise GuiError("no override given")
+        for key in overrides:
+            if is_blocked_key(key):
+                raise GuiError(f"setting '{key}' cannot be overridden")
+        with self._lock, self._session(handle) as conn:
+            return conn.post("/overrides", overrides)
 
     # --- public --------------------------------------------------------------------------
 
