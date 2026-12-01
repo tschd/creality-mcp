@@ -22,6 +22,7 @@ import time
 import zipfile
 from collections.abc import Iterator
 from pathlib import Path
+from xml.etree import ElementTree
 
 from creality_mcp.gcode import parse_gcode
 from creality_mcp.overrides import is_blocked_key
@@ -113,6 +114,49 @@ def _scripted(post: object) -> bool:
     return isinstance(post, str) and bool(post)
 
 
+def _json_scripted(node: object) -> bool:
+    """True when a decoded JSON value holds a post_process key with a script, at any depth."""
+    if isinstance(node, dict):
+        return any(
+            (str(k).casefold() == "post_process" and _scripted(v)) or _json_scripted(v)
+            for k, v in node.items()
+        )
+    if isinstance(node, list):
+        return any(_json_scripted(v) for v in node)
+    return False
+
+
+def _other_config_scripted(raw: bytes) -> bool:
+    """Decode a non-project `Metadata/*.config` as the loaders do (JSON, XML or `key = value`
+    lines) and report a post_process with a script. An entry that decodes as none of them
+    counts as scripted: an unread file is not a checked file."""
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return True
+    try:
+        return _json_scripted(json.loads(text))
+    except ValueError:
+        pass
+    if text.lstrip().startswith("<"):
+        if "<!" in text.replace("<![CDATA[", ""):
+            return True  # a DTD could define entities; with none, only char refs expand
+        try:
+            root = ElementTree.fromstring(text)  # noqa: S314 - no DTD, checked above
+        except ElementTree.ParseError:
+            return True
+        return any(
+            any(str(n).casefold() == "post_process" for n in (el.tag, el.get("key", "")))
+            and _scripted(el.get("value", el.text or "").strip())
+            for el in root.iter()
+        )
+    for line in text.splitlines():
+        key, sep, value = line.lstrip("; \t").partition("=")
+        if sep and key.strip().casefold() == "post_process" and _scripted(value.strip()):
+            return True
+    return False
+
+
 def check_3mf(path: Path) -> None:
     """Refuse a 3MF whose project config holds a post_process script: the window's export
     would run it.
@@ -142,11 +186,12 @@ def check_3mf(path: Path) -> None:
             f"{name}: this 3MF has {len(projects)} project configs, so it cannot be "
             "checked for a post_process script. Save it again in CrealityPrint."
         )
-    if any(entry != project and b"post_process" in raw.lower() for entry, raw in configs):
-        raise GuiError(
-            f"{name}: this 3MF names post_process outside its project config, so it "
-            "cannot be checked. Save it again in CrealityPrint."
-        )
+    for entry, raw in configs:
+        if entry != project and _other_config_scripted(raw):
+            raise GuiError(
+                f"{name}: {entry} sets post_process or cannot be read, so the 3MF cannot be "
+                "checked for a script. Save it again in CrealityPrint."
+            )
     if not projects:
         return
     try:

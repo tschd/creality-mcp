@@ -228,8 +228,30 @@ def test_3mf_checks(gui_settings, fake_fork, remote_root, tmp_path, config, refu
             },
             "2 project configs",
         ),
-        ({"Metadata/other.config": '{"post_process": "x"}'}, "outside its project config"),
+        ({"Metadata/other.config": '{"post_process": "x"}'}, "sets post_process"),
+        ({"Metadata/other.config": '{"a": {"post\\u005fprocess": ["x"]}}'}, "sets post_process"),
+        (
+            {
+                "Metadata/model_settings.config": (
+                    '<c><metadata key="post&#95;process" value="x"/></c>'
+                )
+            },
+            "sets post_process",
+        ),
+        ({"Metadata/Slic3r_PE.config": "; post_process = /bin/x\n"}, "sets post_process"),
+        ({"Metadata/Slic3r_PE.config": "; post_process = \n"}, None),
+        ({"Metadata/other.config": b"\xff\xfe"}, "cannot be read"),
         ({"Metadata/model_settings.config": "<config/>"}, None),
+        (
+            {"Metadata/model_settings.config": (
+                '<c><metadata key="name" value="post_process"/></c>'
+            )},
+            None,
+        ),
+        (
+            {"Metadata/model_settings.config": '<!DOCTYPE c [<!ENTITY e "x">]><c>&e;</c>'},
+            "cannot be read",
+        ),
     ],
 )
 def test_3mf_entry_spellings(gui_settings, fake_fork, remote_root, tmp_path, entries, refused):
