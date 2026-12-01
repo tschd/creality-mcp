@@ -167,6 +167,17 @@ def check_model_paths(models: list[str]) -> list[Path]:
     return paths
 
 
+def _field(reply: object, *keys: str, route: str) -> object:
+    """Walk `keys` into a fork reply. A missing key or a wrong type is a GuiError."""
+    value = reply
+    for key in keys:
+        try:
+            value = value[key]  # type: ignore[index]
+        except (KeyError, TypeError, IndexError) as exc:
+            raise GuiError(f"fork reply to {route} has no '{key}'") from exc
+    return value
+
+
 class _UnixHTTPConnection(http.client.HTTPConnection):
     def __init__(self, path: str):
         super().__init__("127.0.0.1", timeout=HTTP_TIMEOUT_S)
@@ -474,13 +485,13 @@ class GuiClient:
             override_error = conn.status.get("override_error")
             if override_error:
                 raise GuiError(f"override failed: {override_error}")
-            s0 = conn.get("/slice")["started"]
-            e0 = conn.get("/export")["started"]
+            s0 = _field(conn.get("/slice"), "started", route="/slice")
+            e0 = _field(conn.get("/export"), "started", route="/export")
             deadline = time.monotonic() + self.settings.gui_timeout_s
             n = self._start_slice(conn, plate)
             job = self._wait_job(conn, "slice", s0, deadline, handle)
             if n is None:
-                n = job["plate"]
+                n = _field(job, "plate", route="/slice")
             local_job, remote_job = self._new_remote_job(handle)
             remote_path = f"{remote_job}\\plate_{n + 1}.gcode"
             self._start_export(conn, n, remote_path)
@@ -507,7 +518,7 @@ class GuiClient:
 
     def _start_slice(self, conn: _Conn, plate: int | None) -> int | None:
         reply = self._post_start(conn, "/slice", {} if plate is None else {"plate": plate})
-        return None if reply is None else reply["plate"]
+        return None if reply is None else _field(reply, "plate", route="/slice")
 
     def _start_export(self, conn: _Conn, n: int, remote_path: str) -> None:
         self._post_start(conn, "/export", {"plate": n, "path": remote_path})
@@ -521,10 +532,12 @@ class GuiClient:
             if handle is not None and handle.cancelled:
                 raise GuiError("cancelled")
             job = conn.get(f"/{kind}")
-            if job["started"] != first and job["state"] in ("done", "failed"):
+            route = f"/{kind}"
+            started = _field(job, "started", route=route)
+            if started != first and _field(job, "state", route=route) in ("done", "failed"):
                 break
             if time.monotonic() >= deadline:
-                raise GuiError(self._deadline_message(kind, job["started"] != first))
+                raise GuiError(self._deadline_message(kind, started != first))
             time.sleep(self.poll_s)
         if job["state"] == "failed":
             raise GuiError(f"{kind} failed: {job.get('message', '')}")
@@ -547,7 +560,8 @@ class GuiClient:
         self._scp(
             [self._scp_path(remote_path)], str(local), max(1.0, deadline - time.monotonic()), handle
         )
-        size, expected = local.stat().st_size, job["result"]["size"]
+        size = local.stat().st_size
+        expected = _field(job, "result", "size", route="/export")
         if size != expected:
             raise GuiError(f"copied G-code is {size} bytes, the export wrote {expected}")
 

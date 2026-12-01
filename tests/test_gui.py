@@ -244,6 +244,12 @@ def test_model_checks(gui_settings, fake_fork, tmp_path):
     assert fake_fork.requests == []
 
 
+def test_reply_without_key(gui_settings, fake_fork):
+    fake_fork.fail[("GET", "/slice")] = (200, {"state": "idle"})
+    with pytest.raises(GuiError, match=r"fork reply to /slice has no 'started'"):
+        _client(gui_settings).slice()
+
+
 def test_remote_prune(gui_settings, fake_fork, remote_root, tmp_path):
     settings = gui_settings.model_copy(update={"max_jobs": 2})
     for name in (
