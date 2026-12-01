@@ -31,9 +31,9 @@ Current spec: `docs/plans/2026-10-09-creality-mcp-v1-spec.md`. V1.5 draft:
   `CrealityForkBuild`). It logs to `C:\Users\tschd\repos\creality-build-logs\`. `slicer` skips
   `deps`. It sets `_CL_=/MP4`: the default `/MP` (24 compiles) needs about 30 GB for
   `libslic3r_gui`, and the desktop apps on mandalore already use most of the 31 GB. At `/MP4`
-  the slicer step took 60 min on 2026-11-29. On 2026-11-30 it took 15 to 36 min for a change
-  in one `.cpp` file, and 52 min when `Plater.hpp` changed: plan each compile check as a
-  35-minute build, and longer for a widely included header.
+  the slicer step took 60 min on 2026-11-29. On 2026-11-30 it took 13 to 52 min, also when
+  `Plater.hpp` changed (the load on mandalore counts more than the change): plan each
+  compile check as a 35-minute build.
 - V1.5 work scripts on mandalore are in `C:\Users\tschd\repos\creality-build-logs\mcp8\`
   (`startbuild.ps1`, `buildwait.ps1`, `run-forkstart.ps1`, `forkstop.ps1`, `call.ps1`,
   `setconf.ps1`). The fork's `--datadir` config has `"automation_api": true` (plan

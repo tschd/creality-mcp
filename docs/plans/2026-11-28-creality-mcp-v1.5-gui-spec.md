@@ -207,7 +207,7 @@ All bodies are JSON. Errors are `{"error": {"code", "message"}}`.
 
 | Route | Does | Returns |
 |---|---|---|
-| `GET /status` | nothing | app version, project name, `dirty`, `busy` (`idle`/`slicing`/`exporting`/`modal`), selected printer, process and filaments, plates with their objects |
+| `GET /status` | nothing | app version, project name, `dirty`, `busy` (`idle`/`slicing`/`exporting`/`modal`), selected printer, process and filaments, plates with their objects, the `slice` and `export` jobs, `override_error` (the last deferred override apply that failed) |
 | `POST /models` `{paths[], new_project}` | `load_files`; with `new_project` first a new project | the plates and objects after the load |
 | `POST /presets` `{printer?, process?, filaments?[]}` | selects each named preset | the selected presets after the change |
 | `POST /overrides` `{key: value}` | sets process settings in the open process preset (it shows as changed, not saved) | the changed keys with old and new values |
@@ -242,6 +242,18 @@ All bodies are JSON. Errors are `{"error": {"code", "message"}}`.
   miss a script (another entry name, an embedded preset), so `POST /slice` and
   `POST /export` also give 409 `post_process` when the active config has a script.
   `POST /models` accepts only `.stl`, `.obj`, `.3mf`, `.step` and `.stp`.
+- **OBJ names.** The OBJ loader calls `exists()` on each `mtllib` and `map_Kd` name
+  (`OBJ.cpp:61`, `:352-356`), so a UNC name makes Windows contact that server. `POST /models`
+  parses each `.obj` with the loader's own parser and refuses (400) a material or texture
+  name that is absolute, has a colon or `..`, exists in the app's folder, or fails the
+  path check.
+- **Old results.** A model, preset or override change resets the `slice` and `export` jobs
+  to `idle`. `/export` deletes an old file at the path first, and gives 409
+  `export_not_started` when the window schedules no export. After a 504, `gui.py` compares
+  the job's `started` with its request time.
+- **One filament slot.** `POST /presets` also selects the filament in the filament tab when
+  the project is not multi-filament: `full_config()` reads the tab there, not
+  `filament_presets[0]` (`PresetBundle.cpp:3530`).
 - **Refused keys.** `/overrides` refuses what V1 refuses (`creality_mcp/overrides.py:38`):
   `post_process`, `filename_format`, the preset metadata keys and each key that ends in
   `_settings_id`. `gui.py` refuses them with the V1 `BLOCKED_KEYS`, and the C++ route
@@ -299,6 +311,9 @@ and the V1 tools still work.
 3. Fork: session hook, `AutomationApi`, switch, session file, `/status`.
 4. Fork: the other routes, then the smoke script.
 5. This repo: `gui.py`, the tools, the unit tests, the integration test, README.
+
+Steps 1 to 4 are done (2026-11-30): fork branch `automation-api` at `2041512c`, smoke 42 PASS,
+0 FAIL, switch-off 2 PASS, 0 FAIL (plan #8). Step 5 is item #9.
 
 ## Rollout and rollback
 
