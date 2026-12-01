@@ -1,6 +1,6 @@
 import pytest
 
-from creality_mcp.overrides import OverrideError, build_override_flags
+from creality_mcp.overrides import OverrideError, build_override_flags, is_blocked_key
 
 
 def test_plain_value():
@@ -46,3 +46,18 @@ def test_empty():
 def test_blocked_keys(key):
     with pytest.raises(OverrideError, match="cannot be overridden"):
         build_override_flags({key: "/opt/x.sh"}, {key})
+
+
+@pytest.mark.parametrize(
+    "key,blocked",
+    [
+        ("post_process", True),
+        ("filename_format", True),
+        ("printer_settings_id", True),
+        ("print_settings_id", True),
+        ("layer_height", False),
+        ("settings_id_x", False),
+    ],
+)
+def test_is_blocked_key(key, blocked):
+    assert is_blocked_key(key) is blocked

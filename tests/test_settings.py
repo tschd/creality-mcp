@@ -8,7 +8,18 @@ from creality_mcp.settings import Settings, check_install
 
 @pytest.fixture(autouse=True)
 def clean_env(monkeypatch):
-    for var in ("APP", "PROFILES", "OUTPUT", "DEFAULT_PRINTER", "TIMEOUT_S", "MAX_JOBS"):
+    for var in (
+        "APP",
+        "PROFILES",
+        "OUTPUT",
+        "DEFAULT_PRINTER",
+        "TIMEOUT_S",
+        "MAX_JOBS",
+        "GUI_HOST",
+        "GUI_TIMEOUT_S",
+        "SSH",
+        "SCP",
+    ):
         monkeypatch.delenv(f"CREALITYPRINT_{var}", raising=False)
 
 
@@ -26,6 +37,14 @@ def test_defaults():
     s = Settings()
     assert s.default_printer == "Creality K2 Plus 0.4 nozzle"
     assert s.app == Path.home() / "Applications/CrealityPrint/squashfs-root/AppRun"
+
+
+def test_gui_defaults():
+    s = Settings()
+    assert s.gui_host == "mandalore"
+    assert s.gui_timeout_s == 600
+    assert s.ssh == "ssh"
+    assert s.scp == "scp"
 
 
 def test_check_install_missing_app(tmp_path):
@@ -53,7 +72,7 @@ def test_check_install_missing_profiles(tmp_path):
     assert "CREALITYPRINT_PROFILES" in msg
 
 
-@pytest.mark.parametrize("field", ["max_jobs", "timeout_s"])
+@pytest.mark.parametrize("field", ["max_jobs", "timeout_s", "gui_timeout_s"])
 def test_counts_at_least_one(field):
     with pytest.raises(ValidationError):
         Settings(**{field: 0})

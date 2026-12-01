@@ -26,7 +26,11 @@ packages = ["creality_mcp"]
 testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-markers = ["slicer: needs the real CrealityPrint AppImage"]
+markers = [
+    "slicer: needs the real CrealityPrint AppImage",
+    "gui: acts in TS's open CrealityPrint window on mandalore; run alone with pytest -m gui",
+]
+addopts = "-m 'not gui'"
 
 [tool.ruff]
 line-length = 100
