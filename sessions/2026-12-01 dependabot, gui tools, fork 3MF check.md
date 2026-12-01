@@ -17,7 +17,7 @@ version: 2026.12.01.2
 **#10 Dependabot (`0d81552`)**
 
 - `mcp` 2.0.0 to 2.2.0 and `opentelemetry-api` 1.45.1 to 1.45.2 close the 10 alerts. GitHub shows 0 open alerts after the push.
-- This bump replaces the Dependabot branch, which was on an old `main` and left the opentelemetry alert open. PR #1 is closed as superseded.
+- This bump replaces the Dependabot branch, which was on an old `main` and left the opentelemetry alert open. I closed PR #1 as superseded.
 
 **#9 `gui_*` tools (merge `44fe3ec`)**
 
