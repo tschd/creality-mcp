@@ -19,6 +19,11 @@ catch that.
 | `get_preset` | The resolved settings of a preset; pass `keys` for a few |
 | `slice_model` | Slice STL/OBJ (or one 3MF) with presets and `overrides` such as `{"layer_height": 0.28}` |
 | `read_gcode_summary` | Print time, filament use and layers of any G-code file |
+| `gui_status` | Reachable or not; the presets and plates in the open window |
+| `gui_load_models` | Load models into the window (add to the project, or `new_project`) |
+| `gui_select_presets` | Select printer, process and filament presets in the window |
+| `gui_set_overrides` | Change settings in the window, e.g. `{"layer_height": 0.28}` |
+| `gui_slice` | Slice a plate in the window; print time, filament use, warnings |
 
 ## Install
 
@@ -54,6 +59,10 @@ Environment variables (set them with `claude mcp add -e KEY=value ...`):
 | `CREALITYPRINT_DEFAULT_PRINTER` | `Creality K2 Plus 0.4 nozzle` | Used when the request names no printer |
 | `CREALITYPRINT_TIMEOUT_S` | `600` | Kill the slicer after this time |
 | `CREALITYPRINT_MAX_JOBS` | `50` | Keep this many job folders; delete the oldest |
+| `CREALITYPRINT_GUI_HOST` | `mandalore` | Host of the open CrealityPrint window (`gui_*` tools) |
+| `CREALITYPRINT_GUI_TIMEOUT_S` | `600` | Longest wait for a window slice, export and copy |
+| `CREALITYPRINT_SSH` | `ssh` | The ssh command used for the tunnel to the window |
+| `CREALITYPRINT_SCP` | `scp` | The scp command used to copy models and G-code |
 
 A slice ends when the server ends or the client cancels the request.
 
@@ -63,6 +72,34 @@ A slice ends when the server ends or the client cancels the request.
 - "Slice ~/Downloads/benchy.stl for my K2 Plus at 0.28 mm, 20% infill."
 - "Slice these two parts with Hyper PLA and CR-PLA, one filament each."
 - "How long does ~/Downloads/part.gcode take to print?"
+
+## Window tools (V1.5)
+
+The `gui_*` tools act in TS's open CrealityPrint window on mandalore (Windows), through the
+fork's automation API over an ssh tunnel. V1 tools stay local and need no window.
+
+| Tool | What it does |
+|---|---|
+| `gui_status` | Never an error: `reachable`, the selected presets and the plates (0-based `index`) |
+| `gui_load_models(models, new_project=False)` | Copy files to mandalore and load them; `false` adds to the open project |
+| `gui_select_presets(printer, process, filaments)` | Select presets; an unknown name gives the close matches |
+| `gui_set_overrides(overrides)` | Change settings; the window applies them after the reply, `gui_slice` reports a failure |
+| `gui_slice(plate=None)` | Slice, export and copy back the G-code; the result is as in `slice_model` (plate 1-based) |
+
+Prerequisites:
+
+- The fork build is running, started with `--datadir C:\Users\tschd\AppData\Local\creality-mcp\datadir`.
+- `"automation_api": true` in the config of that data dir.
+- `ssh mandalore` works with a key (no password prompt).
+
+Example prompts:
+
+- "Load cube.stl into the window as a new project and slice it at 0.28 mm layers."
+- "What presets does the window have selected, and how long does the current plate print?"
+
+Limits: no print, no project save, no app start or close. TS closes dialogs in the window;
+a dialog or unsaved changes can block a call. Hosts, timeouts and the ssh and scp commands
+are in [Configuration](#configuration).
 
 ## Limits (V1)
 
