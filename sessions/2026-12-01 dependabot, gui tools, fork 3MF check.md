@@ -63,7 +63,7 @@ _(snapshot as of close — canonical list lives in [[Open Items]])_
 
 No open items. The priority (#10) is met; the priority agent put a new proposal on the open-items page on 2026-11-30.
 
-## Addendum 21:10 — CrealityPrint 7.3.3 (AFK close)
+## Addendum 17:18 — CrealityPrint 7.3.3 (AFK close)
 
 ### Headline
 
