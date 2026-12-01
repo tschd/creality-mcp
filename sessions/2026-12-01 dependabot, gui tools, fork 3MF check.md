@@ -1,7 +1,7 @@
 ---
 tags: [session, creality-mcp, 3d-printing, mcp]
 date: 2026-12-01
-version: 2026.12.01.2
+version: 2026.12.01.3
 ---
 
 # Session 2026-12-01 — dependabot, gui tools, fork 3MF check
@@ -62,3 +62,44 @@ version: 2026.12.01.2
 _(snapshot as of close — canonical list lives in [[Open Items]])_
 
 No open items. The priority (#10) is met; the priority agent put a new proposal on the open-items page on 2026-11-30.
+
+## Addendum 21:10 — CrealityPrint 7.3.3 (AFK close)
+
+### Headline
+
+- V1 slicing runs on CrealityPrint 7.3.3; the fork's 14 automation commits build on v7.3.3 and pass the smoke test (45 passed).
+- The live check found a `gui_slice` bug from #9: it failed on a window with no slice yet. The fix waits on a merge (#12).
+
+### What ships
+
+- `a3dabbe`: the default app path holds the 7.3.3.6465 AppImage (`~/Applications/CrealityPrint`). The 7.3.0 copy is at `~/Applications/CrealityPrint-7.3.0`. Slicer tests 10 passed, suite 187 passed.
+- Fork branch `automation-api-7.3.3` (`68392527`): the 14 commits applied to v7.3.3 with no conflict. The mandalore build ran `deps` (current, 3 min) and `slicer` (44 min, exit 0); smoke 45 passed, 0 failed.
+- Live check from devrat with `GuiClient`: load `cube.stl` and slice gave G-code back (16m 8s, 11.72 g, 72 layers).
+- `1aa0d55` on `fix/gui-slice-idle-started`: a job reply with no `started` key is a job that has not run (`gui.py` `_started`). The test fake now leaves out the key, as the fork does (`AutomationApi.cpp` `JobState::to_json`).
+- Fork `master` fast-forwarded to upstream `eda82ef8`. Tag `automation-api-7.3.0` keeps the old tip `5cf607b4`. The build task `CrealityForkBuild` is back to `slicer` only.
+
+### Key technical decisions
+
+1. Ruling: build 7.3.3 in the existing mandalore clone, not a second clone — a second clone needs its own `deps` tree — a rebuild of `automation-api` restores the 7.3.0 exe.
+2. The 7.3.3 `deps` changes are macOS and Linux-arm only, so the Windows `deps` stayed current. One FFmpeg "Cannot restore timestamp" line in `deps.log` is a regeneration fault, not a failed build.
+3. The 3MF loader changes in 7.3.3 are `auto_drop`, layer sequence and skeleton density. They do not touch the config entries that the fork's 3MF check reads, so its rules stay valid.
+
+### Commits
+
+- `a3dabbe` slicer: move to CrealityPrint 7.3.3.6465 (on `main`)
+- `1aa0d55` gui: a fork job with no 'started' key has not run (branch `fix/gui-slice-idle-started`, not merged)
+- Fork: branch `automation-api-7.3.3` at `68392527`; tag `automation-api-7.3.0` at `5cf607b4`.
+
+### Lessons
+
+- A test fake that sends a field the real peer leaves out hides a bug. Build fakes from the real reply shape (here `JobState::to_json`), and run one live call before a release.
+- This session's MCP connection listed only the 5 V1 tools, so the `gui_*` check ran through `GuiClient` directly. Reconnect with `/mcp` to use the window tools in chat.
+
+### Open Items for Next Session
+
+_(snapshot as of close — canonical list lives in [[Open Items]])_
+
+12. **📦 Merge the gui_slice fix for a fresh window** — waits on TS; rec yes.
+13. **Point fork branch automation-api at the 7.3.3 build** — waits on TS; rec yes.
+
+Unapplied: the one-off mandalore scripts `startbuild733.ps1`, `check733.ps1`, `resettask.ps1` stay in `mcp8\` (dropped from the repo: one-off). The worktree `~/repos/crealityprint-733` holds branch `automation-api-7.3.3`; remove it after #13.
