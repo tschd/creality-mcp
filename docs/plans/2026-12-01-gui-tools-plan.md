@@ -160,7 +160,7 @@ a task.
     `_ssh(command: str, handle: GuiHandle | None = None) -> str`,
     `_scp(srcs: list[str], dst: str, timeout: float, handle: GuiHandle | None = None) -> None`
     (argv `[settings.scp, "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", *srcs, dst]`;
-    `Popen` as `_ssh`; attach to the handle; exit 255 → `GuiError(f"cannot reach {host} over scp: ...")`,
+    `Popen` as `_ssh`; attach to the handle; exit 255 → `GuiError(f"cannot reach {host} over scp: {last stderr line}")`,
     another non-zero exit → `GuiError(f"copy failed: {last stderr line}")`),
     `_roots() -> tuple[str, str]` (`(job_root, data_root)` in Windows form),
     `_session(handle: GuiHandle | None) -> contextlib.AbstractContextManager[_Conn]`,
