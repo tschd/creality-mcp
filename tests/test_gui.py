@@ -201,6 +201,7 @@ def _make_3mf(path: Path, config: str | None) -> Path:
         (None, None),
         ("not json", "not readable JSON"),
         ("[1]", "not readable JSON"),
+        ('{"post_process": [], "post_process": ["x"]}', "not readable JSON"),
     ],
 )
 def test_3mf_checks(gui_settings, fake_fork, remote_root, tmp_path, config, refused):
@@ -240,6 +241,17 @@ def test_3mf_checks(gui_settings, fake_fork, remote_root, tmp_path, config, refu
         ),
         ({"Metadata/Slic3r_PE.config": "; post_process = /bin/x\n"}, "sets post_process"),
         ({"Metadata/Slic3r_PE.config": "; post_process = \n"}, None),
+        ({"Metadata/Slic3r_PE.config": "; a = 1\n; post_process = \n; post_process = x\n"}, "sets"),
+        ({"Metadata/other.config": "post_process: /bin/x\n"}, "cannot be read"),
+        ({"Metadata/other.config": '{"post_process": "", "POST_PROCESS": "x"}'}, "cannot be read"),
+        (
+            {
+                "Metadata/model_settings.config": (
+                    '<c xmlns:p="u"><p:post_process>x</p:post_process></c>'
+                )
+            },
+            "sets post_process",
+        ),
         ({"Metadata/other.config": b"\xff\xfe"}, "cannot be read"),
         ({"Metadata/model_settings.config": "<config/>"}, None),
         (

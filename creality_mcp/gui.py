@@ -126,16 +126,35 @@ def _json_scripted(node: object) -> bool:
     return False
 
 
+class _DuplicateKey(ValueError):
+    pass
+
+
+def _no_duplicates(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    keys = [k.casefold() for k, _ in pairs]
+    if len(keys) != len(set(keys)):
+        raise _DuplicateKey
+    return dict(pairs)
+
+
+def _local_name(tag: object) -> str:
+    """XML tag or attribute value without a `{namespace}` or a `prefix:` part."""
+    return str(tag).rpartition("}")[2].rpartition(":")[2].casefold()
+
+
 def _other_config_scripted(raw: bytes) -> bool:
-    """Decode a non-project `Metadata/*.config` as the loaders do (JSON, XML or `key = value`
-    lines) and report a post_process with a script. An entry that decodes as none of them
-    counts as scripted: an unread file is not a checked file."""
+    """Decode a non-project `Metadata/*.config` as the loaders do and report a post_process
+    with a script. Fail closed: an entry that is not UTF-8, not strict JSON with unique keys,
+    not DTD-free XML, and not made only of comment and `key = value` lines counts as
+    scripted, because an unread file is not a checked file."""
     try:
         text = raw.decode("utf-8-sig")
     except UnicodeDecodeError:
         return True
     try:
-        return _json_scripted(json.loads(text))
+        return _json_scripted(json.loads(text, object_pairs_hook=_no_duplicates))
+    except _DuplicateKey:
+        return True
     except ValueError:
         pass
     if text.lstrip().startswith("<"):
@@ -146,14 +165,24 @@ def _other_config_scripted(raw: bytes) -> bool:
         except ElementTree.ParseError:
             return True
         return any(
-            any(str(n).casefold() == "post_process" for n in (el.tag, el.get("key", "")))
+            any(_local_name(n) == "post_process" for n in (el.tag, el.get("key", "")))
             and _scripted(el.get("value", el.text or "").strip())
             for el in root.iter()
         )
+    seen = 0
     for line in text.splitlines():
-        key, sep, value = line.lstrip("; \t").partition("=")
-        if sep and key.strip().casefold() == "post_process" and _scripted(value.strip()):
-            return True
+        body = line.strip()
+        if not body:
+            continue
+        key, sep, value = body.lstrip(";# \t").partition("=")
+        if not sep:
+            if body.startswith((";", "#")):
+                continue  # a plain comment
+            return True  # a line that is no comment and no key = value
+        if key.strip().casefold() == "post_process":
+            seen += 1
+            if seen > 1 or _scripted(value.strip()):
+                return True
     return False
 
 
@@ -195,7 +224,7 @@ def check_3mf(path: Path) -> None:
     if not projects:
         return
     try:
-        config = json.loads(projects[0])
+        config = json.loads(projects[0], object_pairs_hook=_no_duplicates)
     except ValueError:
         raise GuiError(_unreadable_config(name)) from None
     if not isinstance(config, dict):
