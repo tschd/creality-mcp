@@ -238,6 +238,9 @@ def test_model_checks(gui_settings, fake_fork, tmp_path):
     one, two = _cube(tmp_path, sub="one"), _cube(tmp_path, sub="two")
     with pytest.raises(GuiError, match=r"two models are named cube\.stl"):
         client.load_models([str(one), str(two)])
+    upper = _cube(tmp_path, name="Cube.stl", sub="up")
+    with pytest.raises(GuiError, match="two models are named"):
+        client.load_models([str(upper), str(one)])
     assert fake_fork.requests == []
 
 

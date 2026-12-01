@@ -157,9 +157,10 @@ def check_model_paths(models: list[str]) -> list[Path]:
             raise GuiError(
                 f"{path.name}: not a supported model (use {', '.join(sorted(MODEL_SUFFIXES))})"
             )
-        if path.name in seen:
+        # The remote side is Windows (NTFS): names that differ only in case are one file.
+        if path.name.lower() in seen:
             raise GuiError(f"two models are named {path.name}; rename one")
-        seen.add(path.name)
+        seen.add(path.name.lower())
         if path.suffix.lower() == ".3mf":
             check_3mf(path)
         paths.append(path)
