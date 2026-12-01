@@ -35,7 +35,7 @@ A 3MF keeps its own printer and presets; only overrides apply to it.
 The gui_* tools work in TS's open CrealityPrint window on mandalore. Call gui_status first.
 gui_status shows the presets selected in the window. To choose another preset, call \
 gui_select_presets. An unknown name gives the close matches.
-list_presets names come from the 7.3.0 AppImage and can differ from the window."""
+list_presets names come from the 7.3.3 AppImage and can differ from the window."""
 
 TOOL_NAMES = {
     "list_printers",

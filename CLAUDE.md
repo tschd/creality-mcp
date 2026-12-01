@@ -13,7 +13,7 @@ Current spec: `docs/plans/2026-10-09-creality-mcp-v1-spec.md`. V1.5 draft:
 
 - Python 3.13, `uv`, `mcp==2.2.0` (`mcp.server.mcpserver.MCPServer`), stdio transport.
   Same stack as `~/repos/home-ops`.
-- Slicer: official `CrealityPrint-V7.3.0.6151-x86_64-Release.AppImage`, extracted to
+- Slicer: official `CrealityPrint-V7.3.3.6465-x86_64-Release.AppImage`, extracted to
   `~/Applications/CrealityPrint/squashfs-root/`. Run `AppRun --cli ...`. Never run it
   without `--cli` from a script: it opens the GUI and hangs.
 - Fork of the app (V1.5 only): `~/repos/crealityprint` (`origin` = `tschd/CrealityPrint`,

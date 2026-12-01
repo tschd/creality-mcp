@@ -6,7 +6,7 @@ AppImage headless (`AppRun --cli`): Claude picks a printer, a process preset and
 presets, changes settings when asked, and reads back print time, filament use and warnings.
 No CrealityPrint window opens.
 
-Tested with `CrealityPrint-V7.3.0.6151-x86_64-Release.AppImage` on Linux x86_64. A later
+Tested with `CrealityPrint-V7.3.3.6465-x86_64-Release.AppImage` on Linux x86_64. A later
 release can change CLI flags or G-code lines; the integration tests (`pytest -m slicer`)
 catch that.
 
@@ -31,10 +31,10 @@ catch that.
 
    ```bash
    mkdir -p ~/Applications/CrealityPrint && cd ~/Applications/CrealityPrint
-   gh release download v7.3.0 -R CrealityOfficial/CrealityPrint \
-     -p 'CrealityPrint-V7.3.0.6151-x86_64-Release.AppImage'
-   chmod +x CrealityPrint-V7.3.0.6151-x86_64-Release.AppImage
-   ./CrealityPrint-V7.3.0.6151-x86_64-Release.AppImage --appimage-extract
+   gh release download v7.3.3 -R CrealityOfficial/CrealityPrint \
+     -p 'CrealityPrint-V7.3.3.6465-x86_64-Release.AppImage'
+   chmod +x CrealityPrint-V7.3.3.6465-x86_64-Release.AppImage
+   ./CrealityPrint-V7.3.3.6465-x86_64-Release.AppImage --appimage-extract
    ```
 
 2. Install the server and register it with Claude Code:
