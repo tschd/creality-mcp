@@ -1,7 +1,7 @@
 ---
 tags: [session, creality-mcp, 3d-printing, mcp]
 date: 2026-11-30
-version: 2026.11.30.2
+version: 2026.12.01
 ---
 
 # Session 2026-11-30 — item 7 merged, V1.5 fork plan, hook and first spikes
@@ -93,3 +93,56 @@ _(snapshot as of close — canonical list lives in the Open Items note)_
 3. **#10 Review the Dependabot alerts and the open Dependabot branch.** GitHub reports 10 alerts on `main`.
 
 State on mandalore at close: the fork runs (pid 65448, port 13667) with the API on and the spike routes in the build. To close it: `powershell -File repos\creality-build-logs\mcp8\forkstop.ps1`. The files `probe.ps1`, `startbuild.ps1`, `buildstat.ps1` and `ls.ps1` in `C:\Users\tschd\` are from this session.
+
+## Addendum 23:45
+
+### Headline
+
+- #8 is done: the fork automation API passes smoke 42/42 and switch-off 2/2 at `2041512c` on mandalore.
+- A fresh review and two automated security reviews found 1 must and 7 should defects; the fixes pass their tests.
+- Nothing went to the printer: each run loaded, sliced and exported to local files only.
+
+### What ships
+
+- Fork `AutomationApi.cpp`: the task 3 and 4 routes, session file, snapshot and job states; spike routes removed.
+- Fork review fixes (`688f2795`): `/presets` selects a filament in the filament tab on a one-slot project, because `full_config()` reads the tab there (`PresetBundle.cpp:3530`).
+- `/export` deletes an old file first and checks the new `Plater::is_export_scheduled()`; an export that does not start gives 409 `export_not_started`.
+- Model, preset and override changes reset the slice and export jobs. The deferred override apply and the process-completed handler catch exceptions, and `/status` has `override_error`.
+- OBJ check (`c2fbf1ec`, `2041512c`): the loader's own parser reads each `mtllib` and `map_Kd` name; a UNC, absolute, `..`, app-folder or linked name gives 400.
+- `path_in_job_root` walks the given path for links before `weakly_canonical`, which follows links.
+- Smoke script: 42 cases, with the filament in the G-code, an export over an old file and three bad OBJ files.
+- Records: plan #8 `done`; spec rules and build-order state; `CLAUDE.md` switch, smoke and build times; #8 closed, #9 unblocked.
+
+### Key technical decisions
+
+1. The OBJ check runs `ObjParser::objparse` and `mtlparse`, not a line reader. The loader also ends a line at a bare `\r`, so a separate reader could read other names.
+2. `Plater::is_export_scheduled()` is a new public accessor (2 lines in upstream files, 96 in total). Only the GUI thread clears the export path, so the check right after the call is exact.
+3. #9 handles a 504 on `/slice` or `/export`: `gui.py` compares the job's `started` with its request time. This keeps the "only the GUI thread writes the snapshot" rule.
+4. Five nice findings stay open in the plan (body read before auth, no read deadline, 411/413 with the switch off, `debug/dialog` in release, `last_output_dir` change).
+
+### Commits
+
+creality-mcp `main`: `7a308a1`, `40c416a`, `4becf6e`, `f484796`, `43fbbf3`, `54fb334`, `a420412`, `febe735`, `986597f`, `b0d4702` (docs: spike results, rulings, smoke results, review, close of #8).
+
+Fork `automation-api`:
+
+- `44be24be`, `3719b784`, `d6f7fe46`, `a8b535b3`: tasks 3 and 4, the security fix, smoke script
+- `5c0f62e9` an export ends at `EVT_PROCESS_COMPLETED`
+- `496351ef` with the switch off, remove an old `automation.json`
+- `688f2795` review fixes; `c2fbf1ec`, `2041512c` OBJ name and link checks
+
+### Lessons
+
+- `finalize_gcode()` sends no `EVT_EXPORT_FINISHED` for a non-Bambu printer; the end of the process is the end of the export.
+- A check in front of a loader must use the loader's parser. A second parser reads other values for the same bytes, and the review found two gaps that way.
+- The build time on mandalore depends on the load more than on the change: 13 to 52 min, also for `Plater.hpp`.
+
+### Open Items for Next Session
+
+_(snapshot as of close — canonical list lives in the Open Items note)_
+
+1. **#9 Build the V1.5 creality-mcp part: the `gui_*` tools.** It is not blocked now; the fork API is done.
+   Detail: `docs/plans/2026-11-28-creality-mcp-v1.5-gui-spec.md`
+2. **#10 Review the Dependabot alerts and the open Dependabot branch.** GitHub reports 10 alerts on `main`.
+
+State on mandalore at close: a fork window from the last smoke run is open (pid 49284); the API switch is on. To close it: `powershell -File repos\creality-build-logs\mcp8\forkstop.ps1`.
