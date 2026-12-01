@@ -30,12 +30,16 @@ class OverrideError(ValueError):
     pass
 
 
+def is_blocked_key(key: str) -> bool:
+    return key in BLOCKED_KEYS or key.endswith("_settings_id")
+
+
 def build_override_flags(
     overrides: dict[str, str | int | float | bool], known_keys: set[str]
 ) -> list[str]:
     flags = []
     for key in sorted(overrides):
-        if key in BLOCKED_KEYS or key.endswith("_settings_id"):
+        if is_blocked_key(key):
             raise OverrideError(f"setting '{key}' cannot be overridden")
         if key not in known_keys:
             close = difflib.get_close_matches(key, sorted(known_keys), n=5, cutoff=0.6)

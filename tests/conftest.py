@@ -1,10 +1,17 @@
 import contextlib
+import json
 import os
 import signal
 import subprocess
 from pathlib import Path
 
 import pytest
+
+from creality_mcp.settings import Settings
+from tests.gui_fakes import FakeFork
+
+FIXTURES = Path(__file__).parent / "fixtures"
+SESSION_DIR = "C/Users/fake/AppData/Local/creality-mcp"
 
 _SUPPRESS = (ProcessLookupError, PermissionError, subprocess.TimeoutExpired)
 
@@ -72,3 +79,40 @@ def reaper():
     r = Reaper()
     yield r
     r.finalize()
+
+
+@pytest.fixture
+def remote_root(tmp_path, monkeypatch):
+    root = tmp_path / "remote"
+    root.mkdir()
+    monkeypatch.setenv("FAKE_REMOTE_ROOT", str(root))
+    monkeypatch.setenv("FAKE_SSH_PIDS", str(tmp_path / "tunnel_pids"))
+    return root
+
+
+@pytest.fixture
+def fake_fork(remote_root):
+    fork = FakeFork(remote_root)
+    base = remote_root / SESSION_DIR
+    session = base / "datadir" / "Creality Print" / "7.3 Alpha"
+    session.mkdir(parents=True)
+    (session / "automation.json").write_text(
+        json.dumps({"port": fork.port, "token": fork.token, "pid": 4242, "version": "7.0.0.0"})
+    )
+    (base / "jobs").mkdir()
+    yield fork
+    fork.close()
+
+
+@pytest.fixture
+def gui_settings(tmp_path):
+    return Settings(
+        app=FIXTURES / "fake_slicer.py",
+        profiles=FIXTURES / "profiles",
+        output=tmp_path / "jobs",
+        gui_host="fakehost",
+        gui_timeout_s=2,
+        ssh=str(FIXTURES / "fake_ssh.py"),
+        scp=str(FIXTURES / "fake_scp.py"),
+        max_jobs=50,
+    )

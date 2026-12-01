@@ -110,7 +110,7 @@ def run_slice(
     result = read_result(job, exit_code)
     plates = _read_plates(job, result)
     if presets is None:
-        used = _used_from_gcode(plates[0])
+        used = used_from_gcode(plates[0])
     else:
         used = {
             "printer": presets.machine.name,
@@ -332,7 +332,7 @@ def _read_plates(job: Path, result: dict) -> list[PlateStats]:
     return plates
 
 
-def _used_from_gcode(plate: PlateStats) -> dict:
+def used_from_gcode(plate: PlateStats) -> dict:
     s = plate.settings
     filaments = [f.strip().strip('"') for f in s.get("filament_settings_id", "").split(";")]
     # The G-code config block always names these; "unknown" says loudly when it does not.

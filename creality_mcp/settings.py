@@ -16,6 +16,10 @@ class Settings(BaseSettings):
     default_printer: str = "Creality K2 Plus 0.4 nozzle"
     timeout_s: int = Field(default=600, ge=1)
     max_jobs: int = Field(default=50, ge=1)
+    gui_host: str = "mandalore"
+    gui_timeout_s: int = Field(default=600, ge=1)
+    ssh: str = "ssh"
+    scp: str = "scp"
 
     @field_validator("app", "profiles", "output")
     @classmethod

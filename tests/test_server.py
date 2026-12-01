@@ -129,3 +129,64 @@ async def test_list_presets_broken_machine(tmp_path):
         result = await client.call_tool("list_presets", {"printer": "M", "kind": "process"})
     assert result.is_error is True
     assert "gone" in result.content[0].text
+
+
+GUI_WRITE_TOOLS = {"gui_load_models", "gui_select_presets", "gui_set_overrides", "gui_slice"}
+
+
+async def test_gui_annotations(server):
+    async with Client(server) as client:
+        tools = {t.name: t for t in (await client.list_tools()).tools}
+    assert len(tools) == 10
+    status = tools["gui_status"].annotations
+    assert status.read_only_hint is True
+    assert status.open_world_hint is True
+    for name in GUI_WRITE_TOOLS:
+        ann = tools[name].annotations
+        assert ann.read_only_hint is False
+        assert ann.destructive_hint is False
+        assert ann.open_world_hint is True
+    for name in TOOL_NAMES - GUI_WRITE_TOOLS - {"gui_status"}:
+        assert tools[name].annotations.open_world_hint is False
+
+
+async def test_gui_status_tool(gui_settings, fake_fork):
+    async with Client(build_server(gui_settings)) as client:
+        result = await client.call_tool("gui_status", {})
+    assert result.is_error is False
+    assert payload(result)["reachable"] is True
+
+
+async def test_gui_status_unreachable(gui_settings, fake_fork, monkeypatch):
+    monkeypatch.setenv("FAKE_SSH_FAIL", "1")
+    async with Client(build_server(gui_settings)) as client:
+        result = await client.call_tool("gui_status", {})
+    assert result.is_error is False
+    assert payload(result)["reachable"] is False
+
+
+async def test_gui_error_is_tool_error(gui_settings):
+    async with Client(build_server(gui_settings)) as client:
+        result = await client.call_tool("gui_set_overrides", {"overrides": {"post_process": "x"}})
+    assert result.is_error is True
+    assert "cannot be overridden" in result.content[0].text
+
+
+async def test_gui_slice_tool(gui_settings, fake_fork):
+    long = gui_settings.model_copy(update={"gui_timeout_s": 30})
+    async with Client(build_server(long)) as client:
+        result = await client.call_tool("gui_slice", {"plate": 0})
+    assert result.is_error is False
+    assert payload(result)["plates"][0]["plate"] == 1
+
+
+async def test_missing_ssh_keeps_v1(settings, cube, monkeypatch):
+    monkeypatch.setenv("FAKE_MODE", "ok")
+    broken = settings.model_copy(update={"ssh": "/nonexistent/ssh"})
+    async with Client(build_server(broken)) as client:
+        names = {t.name for t in (await client.list_tools()).tools}
+        sliced = await client.call_tool("slice_model", {"models": [str(cube)], "vendor": "VendA"})
+        status = await client.call_tool("gui_status", {})
+    assert len(names) == 10
+    assert sliced.is_error is False
+    assert payload(status)["reachable"] is False

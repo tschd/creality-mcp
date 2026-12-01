@@ -16,10 +16,10 @@ from creality_mcp.slicer import (
     SliceHandle,
     SliceRequest,
     _execute,
-    _used_from_gcode,
     log_tail,
     new_job_dir,
     run_slice,
+    used_from_gcode,
 )
 from tests.helpers import wait_for_job, wait_gone
 
@@ -247,7 +247,7 @@ def test_job_dir_error_is_slice_error(tmp_path):
 def test_used_from_gcode_without_ids():
     stats = parse_gcode(FIXTURES / "gcode" / "creality_k2.gcode")
     stats.settings = {}
-    assert _used_from_gcode(stats) == {
+    assert used_from_gcode(stats) == {
         "printer": "unknown",
         "process": "unknown",
         "filaments": ["unknown"],

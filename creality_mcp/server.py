@@ -1,16 +1,17 @@
-"""The stdio MCP server: five tools over the preset catalog and the slicer.
+"""The stdio MCP server: five V1 tools (preset catalog, slicer) and five gui_* window tools.
 
 Stdout is the MCP channel; logging goes to stderr only.
 """
 
 import difflib
+import functools
 import logging
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TypeVar
 
 import anyio
 from mcp.server.mcpserver import MCPServer
@@ -19,6 +20,7 @@ from mcp.types import ToolAnnotations
 
 from creality_mcp.catalog import Catalog, CatalogError, Preset
 from creality_mcp.gcode import parse_gcode
+from creality_mcp.gui import GuiClient, GuiError, GuiHandle
 from creality_mcp.settings import Settings, check_install
 from creality_mcp.slicer import SliceError, SliceHandle, SliceRequest, run_slice
 
@@ -29,17 +31,37 @@ Slices 3D models (STL, OBJ, 3MF) with CrealityPrint on this machine and reports 
 filament use and warnings.
 Call list_printers and list_presets before choosing presets; use the exact names they return.
 Overrides use preset keys like layer_height or sparse_infill_density (see get_preset).
-A 3MF keeps its own printer and presets; only overrides apply to it."""
+A 3MF keeps its own printer and presets; only overrides apply to it.
+The gui_* tools work in TS's open CrealityPrint window on mandalore. Call gui_status first.
+gui_status shows the presets selected in the window. To choose another preset, call \
+gui_select_presets. An unknown name gives the close matches.
+list_presets names come from the 7.3.0 AppImage and can differ from the window."""
 
-TOOL_NAMES = {"list_printers", "list_presets", "get_preset", "slice_model", "read_gcode_summary"}
+TOOL_NAMES = {
+    "list_printers",
+    "list_presets",
+    "get_preset",
+    "slice_model",
+    "read_gcode_summary",
+    "gui_status",
+    "gui_load_models",
+    "gui_select_presets",
+    "gui_set_overrides",
+    "gui_slice",
+}
+
+T = TypeVar("T")
 
 _READ = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 _WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
+_GUI_READ = ToolAnnotations(read_only_hint=True, open_world_hint=True)
+_GUI_WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=True)
 
 
 def build_server(settings: Settings) -> MCPServer:
     server = MCPServer("creality", instructions=INSTRUCTIONS)
     catalog, problem = _load_catalog(settings)
+    gui = GuiClient(settings)
 
     def need_catalog() -> Catalog:
         if catalog is None:
@@ -158,6 +180,74 @@ def build_server(settings: Settings) -> MCPServer:
             raise ToolError(f"G-code file not found: {gcode}")
         return asdict(parse_gcode(gcode))
 
+    async def _run_gui(fn: Callable[..., T], *args) -> T:
+        handle = GuiHandle()
+        with _tool_errors():
+            try:
+                return await anyio.to_thread.run_sync(
+                    functools.partial(fn, *args, handle=handle), abandon_on_cancel=True
+                )
+            except anyio.get_cancelled_exc_class():
+                log.info("gui call cancelled; tunnel killed")
+                handle.cancel()
+                raise
+
+    @server.tool(
+        description=(
+            "State of TS's open CrealityPrint window on mandalore: reachable or not, the "
+            "selected presets and the plates. Never an error; an unreachable window gives "
+            "reachable false and a reason."
+        ),
+        annotations=_GUI_READ,
+    )
+    async def gui_status() -> dict:
+        return await anyio.to_thread.run_sync(gui.status, abandon_on_cancel=True)
+
+    @server.tool(
+        description=(
+            "Load STL/OBJ/3MF files from this machine into the window. new_project false "
+            "(the default) adds the models to the open project; true starts a new project."
+        ),
+        annotations=_GUI_WRITE,
+    )
+    async def gui_load_models(models: list[str], new_project: bool = False) -> dict:
+        return await _run_gui(gui.load_models, models, new_project)
+
+    @server.tool(
+        description=(
+            "Select printer, process and filament presets in the window. Name at least one. "
+            "An unknown name gives the close matches."
+        ),
+        annotations=_GUI_WRITE,
+    )
+    async def gui_select_presets(
+        printer: str | None = None,
+        process: str | None = None,
+        filaments: list[str] | None = None,
+    ) -> dict:
+        return await _run_gui(gui.select_presets, printer, process, filaments)
+
+    @server.tool(
+        description=(
+            "Change settings in the window, e.g. {'layer_height': 0.28}. The window applies "
+            "the change after the reply; if it cannot, gui_slice reports the failure."
+        ),
+        annotations=_GUI_WRITE,
+    )
+    async def gui_set_overrides(overrides: dict[str, str | int | float | bool]) -> dict:
+        return await _run_gui(gui.set_overrides, overrides)
+
+    @server.tool(
+        description=(
+            "Slice in the window and return print time, filament use and warnings. `plate` is "
+            "the 0-based plates.plates[].index from gui_status; the default is the current "
+            "plate. The plate number in the result is 1-based, as in slice_model."
+        ),
+        annotations=_GUI_WRITE,
+    )
+    async def gui_slice(plate: int | None = None) -> dict:
+        return asdict(await _run_gui(gui.slice, plate))
+
     return server
 
 
@@ -191,10 +281,10 @@ def _printer_item(cat: Catalog, p: Preset) -> dict:
 
 @contextmanager
 def _tool_errors() -> Iterator[None]:
-    """Catalog and slice errors carry a message meant for Claude; pass it on as a ToolError."""
+    """Catalog, slice and window errors carry a message for Claude; pass it on as a ToolError."""
     try:
         yield
-    except (CatalogError, SliceError) as exc:
+    except (CatalogError, SliceError, GuiError) as exc:
         raise ToolError(str(exc)) from exc
 
 
