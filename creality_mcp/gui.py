@@ -102,33 +102,60 @@ def _check_remote_path(path: str) -> str:
     return path
 
 
+def _norm_entry(entry: str) -> str:
+    """Zip entry name as a loader that ignores case and accepts backslashes reads it."""
+    return entry.replace("\\", "/").lstrip("/").casefold()
+
+
+def _scripted(post: object) -> bool:
+    if isinstance(post, list):
+        return any(isinstance(p, str) and p for p in post)
+    return isinstance(post, str) and bool(post)
+
+
 def check_3mf(path: Path) -> None:
     """Refuse a 3MF whose project config holds a post_process script: the window's export
-    would run it."""
+    would run it.
+
+    Every entry is read with its name normalised (case, backslashes), so a second copy of
+    the config under another spelling cannot hide a script from this check. More than one
+    project config is refused, and any other `Metadata/*.config` that names post_process
+    is refused too.
+    """
     name = path.name
+    project = PROJECT_CONFIG.casefold()
     try:
         with zipfile.ZipFile(path) as z:
-            try:
-                info = z.getinfo(PROJECT_CONFIG)
-            except KeyError:
-                return
-            raw = z.read(info)
+            configs = [
+                (_norm_entry(i.filename), z.read(i))
+                for i in z.infolist()
+                if _norm_entry(i.filename).startswith("metadata/")
+                and _norm_entry(i.filename).endswith(".config")
+            ]
     except (zipfile.BadZipFile, OSError) as exc:
         raise GuiError(f"{name}: not a readable 3MF") from exc
     except (RuntimeError, EOFError, zipfile.LargeZipFile, NotImplementedError):
         raise GuiError(_unreadable_config(name)) from None
+    projects = [raw for entry, raw in configs if entry == project]
+    if len(projects) > 1:
+        raise GuiError(
+            f"{name}: this 3MF has {len(projects)} project configs, so it cannot be "
+            "checked for a post_process script. Save it again in CrealityPrint."
+        )
+    if any(entry != project and b"post_process" in raw.lower() for entry, raw in configs):
+        raise GuiError(
+            f"{name}: this 3MF names post_process outside its project config, so it "
+            "cannot be checked. Save it again in CrealityPrint."
+        )
+    if not projects:
+        return
     try:
-        config = json.loads(raw)
+        config = json.loads(projects[0])
     except ValueError:
         raise GuiError(_unreadable_config(name)) from None
     if not isinstance(config, dict):
         raise GuiError(_unreadable_config(name))
-    post = config.get("post_process")
-    if isinstance(post, list):
-        scripted = any(isinstance(p, str) and p for p in post)
-    else:
-        scripted = isinstance(post, str) and bool(post)
-    if scripted:
+    if _scripted(config.get("post_process")):
         raise GuiError(
             f"{name}: this 3MF has a post_process script in its project config, and the "
             "window's export would run it. Strip the key before loading it through Claude."

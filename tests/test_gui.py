@@ -5,6 +5,7 @@ import socket
 import subprocess
 import threading
 import time
+import warnings
 import zipfile
 from pathlib import Path
 
@@ -210,6 +211,40 @@ def test_3mf_checks(gui_settings, fake_fork, remote_root, tmp_path, config, refu
             client.load_models([str(model)])
         assert fake_fork.requests == []
         assert _job_folders(remote_root) == []
+    else:
+        client.load_models([str(model)])
+        assert len(_job_folders(remote_root)) == 1
+
+
+@pytest.mark.parametrize(
+    ("entries", "refused"),
+    [
+        ({"metadata/PROJECT_settings.config": '{"post_process": "x"}'}, "post_process script"),
+        ({"Metadata\\project_settings.config": '{"post_process": "x"}'}, "post_process script"),
+        (
+            {
+                "Metadata/project_settings.config": "{}",
+                "metadata/project_settings.config": '{"post_process": "x"}',
+            },
+            "2 project configs",
+        ),
+        ({"Metadata/other.config": '{"post_process": "x"}'}, "outside its project config"),
+        ({"Metadata/model_settings.config": "<config/>"}, None),
+    ],
+)
+def test_3mf_entry_spellings(gui_settings, fake_fork, remote_root, tmp_path, entries, refused):
+    model = tmp_path / "m.3mf"
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # zipfile warns on a duplicate name
+        with zipfile.ZipFile(model, "w") as z:
+            z.writestr("3D/3dmodel.model", "<model/>")
+            for entry, text in entries.items():
+                z.writestr(entry, text)
+    client = _client(gui_settings)
+    if refused:
+        with pytest.raises(GuiError, match=refused):
+            client.load_models([str(model)])
+        assert fake_fork.requests == []
     else:
         client.load_models([str(model)])
         assert len(_job_folders(remote_root)) == 1
